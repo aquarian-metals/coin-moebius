@@ -7,7 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Every public package in this repo moves in lockstep on one version number, so a
 caret range like `^4.2.0` rolls the whole family forward together.
 
-## [Unreleased]
+## [4.6.0] — 2026-12-05
+
+### Requirements
+
+- Every package now asks for Node.js 22.23.5, 24.22.3 or 26.13.1 or newer in its line, the first releases with Node's November 2026 security fixes. npm warns when a package is installed on an older Node, including 18 and 20, which no longer get security fixes.
+
+## [4.5.3] — 2026-11-25
+
+### Payment verification and delivery
+
+- PayPal subscription renewals now report the amount paid and keep the subscription active.
+- Bitcoin, Bitcoin Cash, Monero and Zano observers now include the receiver's reason when a webhook is refused.
+
+## [4.5.2] — 2026-11-19
 
 ### Payment verification and delivery
 
@@ -15,12 +28,6 @@ caret range like `^4.2.0` rolls the whole family forward together.
 - Checkout examples use the merchant catalog for prices, match webhook results to a stored order, and require a private signing key for each configured self-hosted receiver. Update copied examples separately from installed packages.
 - Cryptomus and Authorize.Net payment evidence, manual receipts, MakePay cancellation handling and the provider starter now use the stricter rules described in [the payment security review](docs/payment-security-review.md). Configure the Authorize.Net account currency when it differs from USD.
 - A retried self-hosted payment can finish granting access after a worker restart. The merchant's grant operation must enforce one entitlement per order in durable storage.
-- PayPal subscription renewals now report the amount paid and keep the subscription active.
-- Bitcoin, Bitcoin Cash, Monero and Zano observers now include the receiver's reason when a webhook is refused.
-
-### Requirements
-
-- Every package now asks for Node.js 22.23.5, 24.22.3 or 26.13.1 or newer in its line, the first releases with Node's November 2026 security fixes. npm warns when a package is installed on an older Node, including 18 and 20, which no longer get security fixes.
 
 ## [4.5.1] — 2026-10-28
 
