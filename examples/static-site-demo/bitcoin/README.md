@@ -11,7 +11,7 @@ The full walkthrough, from an empty server to a paid order, is [`docs/self-hoste
 
 - Bitcoin Core (`bitcoind`) running with `server=1`, synced, and pruned if you like.
 - A **watch-only** wallet in it, named `shop`, holding only your public key. It can see payments and hand out addresses, but cannot spend.
-- Node.js 18 or newer for the indexer.
+- An up-to-date Node.js 22, 24 or 26 for the indexer.
 
 ## How the pieces connect
 

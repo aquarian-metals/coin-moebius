@@ -11,7 +11,7 @@
  * Callers who only need to verify incoming webhooks can ignore it entirely.
  *
  * The JWT is signed with ES256 (ECDSA P-256 + SHA-256) via Web Crypto, which
- * is universally available on Workers, Bun, Node 18+, and modern browsers.
+ * is universally available on Workers, Bun, Node 22+, and modern browsers.
  * Coinbase's docs also list Ed25519/EdDSA as "recommended" but Web Crypto
  * support for Ed25519 is uneven across older runtimes; ES256 is the safe
  * cross-runtime choice and Coinbase accepts both.

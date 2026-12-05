@@ -18,6 +18,10 @@ caret range like `^4.2.0` rolls the whole family forward together.
 - PayPal subscription renewals now report the amount paid and keep the subscription active.
 - Bitcoin, Bitcoin Cash, Monero and Zano observers now include the receiver's reason when a webhook is refused.
 
+### Requirements
+
+- Every package now asks for Node.js 22.23.5, 24.22.3 or 26.13.1 or newer in its line, the first releases with Node's November 2026 security fixes. npm warns when a package is installed on an older Node, including 18 and 20, which no longer get security fixes.
+
 ## [4.5.1] — 2026-10-28
 
 ### Fixed

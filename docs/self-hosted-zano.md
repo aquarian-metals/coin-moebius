@@ -16,7 +16,7 @@ The buyer's page checks in with your site every few seconds, so they see "paid" 
 
 ## What you need
 
-- A server running Linux with Node.js 18 or newer. A rented virtual server is fine.
+- A server running Linux with an up-to-date Node.js 22, 24 or 26. A rented virtual server is fine.
 - Room for the Zano ledger, which is the full record of every Zano transaction. It is over 20 GB and growing. Put it on an SSD. Zano says a spinning hard drive or a network drive makes it slow and unreliable.
 - Memory and CPU. Zano's own guide for businesses asks for 16 GB of memory plus 16 GB of swap and 4 CPU cores. Plan on that.
 - Or skip the ledger. Your wallet can use someone else's node (a computer that keeps the ledger) instead of your own. Then your server holds only the wallet. Your keys stay on your server either way. The other node only sees your internet address and how often you check in. Zano runs a public node at `37.27.100.59:10500` for trying things out, with no promise it stays up. For a real shop, run your own node or rent a private one.

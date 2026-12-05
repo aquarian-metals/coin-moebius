@@ -24,7 +24,7 @@ The trade-off is operational: you (or your VPS) run a Bitcoin node. This package
 npm install @aquarian-metals/coin-moebius-bitcoin
 ```
 
-The server entry uses Web Crypto (`crypto.subtle`) for HMAC and `fetch` for the node's JSON-RPC — works in Node 18+, Cloudflare Workers, Deno, and Bun. No additional dependency.
+The server entry uses Web Crypto (`crypto.subtle`) for HMAC and `fetch` for the node's JSON-RPC — works in up-to-date Node 22, 24 or 26, Cloudflare Workers, Deno, and Bun. No additional dependency.
 
 ## Use — browser
 

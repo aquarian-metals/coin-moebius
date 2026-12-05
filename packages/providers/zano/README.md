@@ -24,7 +24,7 @@ The trade-off is operational: you (or your VPS) run a Zano node and a wallet in 
 npm install @aquarian-metals/coin-moebius-zano
 ```
 
-The server entry uses Web Crypto (`crypto.subtle`) for HMAC and for the wallet's JWT auth. Works in Node 18+, Cloudflare Workers, Deno, and Bun. No additional crypto dependency.
+The server entry uses Web Crypto (`crypto.subtle`) for HMAC and for the wallet's JWT auth. Works in up-to-date Node 22, 24 or 26, Cloudflare Workers, Deno, and Bun. No additional crypto dependency.
 
 ## Use: browser
 

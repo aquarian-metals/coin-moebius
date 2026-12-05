@@ -12,7 +12,7 @@ The full walkthrough, from an empty server to a paid order, is [`docs/self-hoste
 - Bitcoin Cash Node (`bitcoind`) running with `server=1`, synced, and pruned if you like.
 - A **watch-only** wallet in it, named `shop`. It can see payments, but cannot spend.
 - Your wallet's extended public key (`xpub…`).
-- Node.js 18 or newer for the indexer.
+- An up-to-date Node.js 22, 24 or 26 for the indexer.
 
 ## How the pieces connect
 

@@ -24,7 +24,7 @@ const workspaces = rootPkg.workspaces
 	// types, so there's nothing for attw to resolve.
 	.filter((p) => p !== 'packages/buy');
 
-// The SDK packages are intentionally ESM-only — they target modern Node 18+,
+// The SDK packages are intentionally ESM-only — they target modern Node 22+,
 // browsers, and bundlers. Two attw rules fire on legitimate ESM-only design
 // choices and are explicitly ignored:
 //   - `no-resolution`: Node 10's pre-`exports` resolution can't find the

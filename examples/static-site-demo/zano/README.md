@@ -11,7 +11,7 @@ The full walkthrough, from an empty server to a paid order, is [`docs/self-hoste
 
 - A Zano node (`zanod`), or the address of someone else's node your wallet can use.
 - Your wallet running in the background (`simplewallet`), loaded with the **watch-only** copy that can see payments but cannot spend, and started with `--jwt-secret`.
-- Node.js 18 or newer for the indexer.
+- An up-to-date Node.js 22, 24 or 26 for the indexer.
 
 ## How the pieces connect
 

@@ -13,7 +13,7 @@ You need a box (VPS, dedicated server, home server) that can run:
 
 - `monerod` — the Monero daemon. Either a full node (~250 GB pruned) or pointed at a public remote node. Both work for **receiving** payments.
 - `monero-wallet-rpc` — loaded with your **view-only wallet**. The spend key stays on a separate cold box and is used only to sweep funds out of the receiving wallet periodically. This separation means even total compromise of your hot box never moves your money.
-- The indexer (Node 18+).
+- The indexer (an up-to-date Node.js 22, 24 or 26).
 
 If you've never run `monerod` before, the [official getmonero.org docs](https://docs.getmonero.org/) are the canonical setup guide. The TL;DR: download the CLI tools, run `monerod --prune-blockchain --restricted-rpc`, wait for sync, create a wallet, export the view-only seed to your hot box.
 

@@ -24,7 +24,7 @@ The trade-off is operational: you (or your VPS) run a Monero daemon and a wallet
 npm install @aquarian-metals/coin-moebius-monero
 ```
 
-The server entry uses Web Crypto (`crypto.subtle`) for HMAC — works in Node 18+, Cloudflare Workers, Deno, and Bun. No additional crypto dependency.
+The server entry uses Web Crypto (`crypto.subtle`) for HMAC — works in up-to-date Node 22, 24 or 26, Cloudflare Workers, Deno, and Bun. No additional crypto dependency.
 
 ## Use — browser
 
