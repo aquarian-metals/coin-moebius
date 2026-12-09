@@ -157,6 +157,7 @@ describe('createMakepayProvider', () => {
 			async () => new Response(JSON.stringify({ url: 'javascript:alert(1)' }), { status: 200 }),
 		);
 		const onError = vi.fn();
+		const onPending = vi.fn();
 		const provider = createMakepayProvider({
 			checkoutEndpoint: 'http://test/checkout',
 			fetcher: fetchStub,
@@ -165,9 +166,10 @@ describe('createMakepayProvider', () => {
 
 		await provider.initiate(
 			{ productId: 'p', amount: 1, currency: 'USD' },
-			{ onSuccess: () => undefined, onError },
+			{ onSuccess: () => undefined, onError, onPending },
 		);
 		expect(onError).toHaveBeenCalledOnce();
+		expect(onPending).not.toHaveBeenCalled();
 		const err = onError.mock.calls[0][0] as Error;
 		expect(err.message).toContain('not allowed');
 	});

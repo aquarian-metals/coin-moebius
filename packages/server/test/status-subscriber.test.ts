@@ -61,6 +61,27 @@ describe('createStatusSubscriber', () => {
 		expect(onSuccess).toHaveBeenCalledTimes(1);
 	});
 
+	it.each(['failed', 'refunded', 'disputed'] as const)(
+		'fires onFailed once and stops polling on %s',
+		async (status) => {
+			const get = vi.fn(async () => baseRecord(status));
+			const onFailed = vi.fn();
+			const onTimeout = vi.fn();
+			createStatusSubscriber({ get, upsert: async () => undefined })(
+				'p1',
+				{ onFailed, onTimeout },
+				{ pollIntervalMs: 1000, timeoutMs: 10000 },
+			);
+			await vi.advanceTimersByTimeAsync(1100);
+			expect(onFailed).toHaveBeenCalledOnce();
+			expect(onFailed.mock.calls[0]?.[0]).toMatchObject({ status });
+			await vi.advanceTimersByTimeAsync(20000);
+			expect(get).toHaveBeenCalledOnce();
+			expect(onFailed).toHaveBeenCalledOnce();
+			expect(onTimeout).not.toHaveBeenCalled();
+		},
+	);
+
 	it.each([false, true])('serializes slow reads and honors cancellation (%s)', async (cancel) => {
 		let finish!: (record: PaymentRecord) => void;
 		const get = vi.fn(

@@ -1,4 +1,10 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import {
+	assertPaymentEvidence,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 /**
  * MakePay server-side webhook verifier.
  *
@@ -154,17 +160,7 @@ export async function computeMakepaySignature(
 	rawBody: string,
 	webhookSecret: string,
 ): Promise<string> {
-	const message = new TextEncoder().encode(`${timestamp}.${rawBody}`);
-	const keyBytes = new TextEncoder().encode(webhookSecret);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return toHex(new Uint8Array(sigBuf));
+	return bytesToHex(await hmacSign('SHA-256', webhookSecret, `${timestamp}.${rawBody}`));
 }
 
 /**
@@ -416,30 +412,4 @@ function numberField(value: unknown): number {
 		if (Number.isFinite(n)) return n;
 	}
 	return 0;
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }

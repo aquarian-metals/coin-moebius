@@ -132,13 +132,15 @@ describe('createStripeProvider (browser)', () => {
 		);
 		const provider = createStripeProvider();
 		const onError = vi.fn();
+		const onPending = vi.fn();
 
 		await provider.initiate(
 			{ productId: 'p', amount: 1, currency: 'USD' },
-			{ onSuccess: vi.fn(), onError, onPending: vi.fn() },
+			{ onSuccess: vi.fn(), onError, onPending },
 		);
 
 		expect(onError).toHaveBeenCalledOnce();
+		expect(onPending).not.toHaveBeenCalled();
 		expect((onError.mock.calls[0][0] as Error).message).toMatch(/not allowed/);
 		expect(assignMock).not.toHaveBeenCalled();
 	});

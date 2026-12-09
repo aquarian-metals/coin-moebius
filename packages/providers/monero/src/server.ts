@@ -35,6 +35,12 @@
  * merchant's choice and the library does not care.
  */
 
+import {
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 import type { PaymentStatus, WebhookEvent } from '@aquarian-metals/coin-moebius-core';
 import type { PaymentRecord, PaymentStore } from '@aquarian-metals/coin-moebius-server';
 
@@ -1044,17 +1050,7 @@ export function createMoneroIndexer(config: MoneroIndexerConfig): MoneroIndexer 
 
 /** HMAC-SHA256 of `body` keyed by `hmacSecret`, hex-encoded. */
 export async function computeMoneroSignature(body: string, hmacSecret: string): Promise<string> {
-	const message = new TextEncoder().encode(body);
-	const keyBytes = new TextEncoder().encode(hmacSecret);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return toHex(new Uint8Array(sigBuf));
+	return bytesToHex(await hmacSign('SHA-256', hmacSecret, body));
 }
 
 // ============================================================================
@@ -1293,33 +1289,7 @@ function readNumberMetadata(record: PaymentRecord, key: string): number | null {
 function generatePaymentId(productId: string, ts: number): string {
 	const bytes = new Uint8Array(8);
 	crypto.getRandomValues(bytes);
-	return `xmr_${productId}_${ts}_${toHex(bytes)}`;
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
+	return `xmr_${productId}_${ts}_${bytesToHex(bytes)}`;
 }
 
 async function refusalOf(response: Response): Promise<string> {

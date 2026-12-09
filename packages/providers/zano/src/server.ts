@@ -33,6 +33,13 @@
  * {@link zanoAccessToken}.
  */
 
+import {
+	bytesToBase64,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 import type { PaymentStatus, WebhookEvent } from '@aquarian-metals/coin-moebius-core';
 import type { PaymentRecord, PaymentStore } from '@aquarian-metals/coin-moebius-server';
 import {
@@ -1037,7 +1044,7 @@ export function createZanoIndexer(config: ZanoIndexerConfig): ZanoIndexer {
 
 /** HMAC-SHA256 of `body` keyed by `hmacSecret`, hex-encoded. */
 export async function computeZanoSignature(body: string, hmacSecret: string): Promise<string> {
-	return toHex(new Uint8Array(await hmacSha256(hmacSecret, body)));
+	return bytesToHex(await hmacSign('SHA-256', hmacSecret, body));
 }
 
 /**
@@ -1045,20 +1052,30 @@ export async function computeZanoSignature(body: string, hmacSecret: string): Pr
  * --jwt-secret` requires on every RPC call: an HS256 JWT whose claims are
  * the SHA-256 of the exact request body, a random salt the wallet refuses
  * to see twice, and a one-minute expiry. Exported for custom transports.
+ *
+ * The parts are standard base64, padding and all. A JWT is normally
+ * base64url, and this used to be. Zano's wallet decodes the token with a
+ * plain base64 decoder, so the moment a token contained a `-` or a `_` the
+ * wallet answered 401 with `Invalid input: not within alphabet`, and every
+ * call failed. Verified against `simplewallet v2.2.1.506`: the same request
+ * signed this way returns 200, signed base64url returns 401.
  */
 export async function zanoAccessToken(
 	body: string,
 	jwtSecret: string,
 	now: () => number = Date.now,
 ): Promise<string> {
-	const header = base64Std(new TextEncoder().encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+	const encoder = new TextEncoder();
+	const header = bytesToBase64(encoder.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
 	const claims = {
-		body_hash: toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytesOf(body)))),
-		salt: toHex(randomBytes(32)),
+		body_hash: bytesToHex(
+			new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(body))),
+		),
+		salt: bytesToHex(randomBytes(32)),
 		exp: Math.floor(now() / 1000) + 60,
 	};
-	const payload = base64Std(new TextEncoder().encode(JSON.stringify(claims)));
-	const signature = base64Std(new Uint8Array(await hmacSha256(jwtSecret, `${header}.${payload}`)));
+	const payload = bytesToBase64(encoder.encode(JSON.stringify(claims)));
+	const signature = bytesToBase64(await hmacSign('SHA-256', jwtSecret, `${header}.${payload}`));
 	return `${header}.${payload}.${signature}`;
 }
 
@@ -1495,69 +1512,13 @@ function isPaymentId(value: string): boolean {
 }
 
 function randomPaymentId(): string {
-	return toHex(randomBytes(8));
+	return bytesToHex(randomBytes(8));
 }
 
 function randomBytes(length: number): Uint8Array {
 	const bytes = new Uint8Array(length);
 	crypto.getRandomValues(bytes);
 	return bytes;
-}
-
-function bytesOf(text: string): Uint8Array<ArrayBuffer> {
-	return new TextEncoder().encode(text);
-}
-
-async function hmacSha256(secret: string, message: string): Promise<ArrayBuffer> {
-	const key = await crypto.subtle.importKey(
-		'raw',
-		bytesOf(secret),
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	return crypto.subtle.sign('HMAC', key, bytesOf(message));
-}
-
-/**
- * Standard base64, padding and all.
- *
- * A JWT is normally base64url, and this used to be. Zano's wallet decodes the
- * token with a plain base64 decoder, so the moment a token contained a `-` or
- * a `_` the wallet answered 401 with `Invalid input: not within alphabet`, and
- * every call failed. Verified against `simplewallet v2.2.1.506`: the same
- * request signed this way returns 200, signed base64url returns 401.
- */
-function base64Std(bytes: Uint8Array): string {
-	let binary = '';
-	for (const b of bytes) binary += String.fromCharCode(b);
-	return btoa(binary);
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }
 
 async function refusalOf(response: Response): Promise<string> {

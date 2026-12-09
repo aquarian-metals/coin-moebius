@@ -139,6 +139,7 @@ export function createStatusSubscriber(store: PaymentStore) {
 		handlers: {
 			onPending?: (result: PaymentResult) => void;
 			onSuccess?: (result: PaymentResult) => void;
+			onFailed?: (result: PaymentResult) => void;
 			onTimeout?: () => void;
 		},
 		options: { pollIntervalMs?: number; timeoutMs?: number } = {},
@@ -171,6 +172,15 @@ export function createStatusSubscriber(store: PaymentStore) {
 				if (record.status === 'success') {
 					stop();
 					handlers.onSuccess?.(record);
+					return;
+				}
+				if (
+					record.status === 'failed' ||
+					record.status === 'refunded' ||
+					record.status === 'disputed'
+				) {
+					stop();
+					handlers.onFailed?.(record);
 					return;
 				}
 				if (record.status === 'pending') handlers.onPending?.(record);

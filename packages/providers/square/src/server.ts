@@ -39,7 +39,11 @@ import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
  */
 
 import {
+	bytesToBase64,
+	headerValue,
+	hmacSign,
 	minorToMajorUnits,
+	timingSafeStringEqual,
 	type PaymentResult,
 	type WebhookEvent,
 } from '@aquarian-metals/coin-moebius-core';
@@ -120,17 +124,7 @@ export async function computeSquareSignature(
 	const message = new Uint8Array(urlBytes.length + rawBody.length);
 	message.set(urlBytes, 0);
 	message.set(rawBody, urlBytes.length);
-
-	const keyBytes = new TextEncoder().encode(signatureKey);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return toBase64(new Uint8Array(sigBuf));
+	return bytesToBase64(await hmacSign('SHA-256', signatureKey, message));
 }
 
 // --- event → PaymentResult -------------------------------------------------
@@ -448,32 +442,6 @@ function bodyToBytes(rawBody: unknown): Uint8Array {
 		return new TextEncoder().encode(JSON.stringify(rawBody));
 	}
 	throw new Error('coin-moebius/square: unsupported body type');
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toBase64(bytes: Uint8Array): string {
-	let binary = '';
-	for (const b of bytes) binary += String.fromCharCode(b);
-	return btoa(binary);
 }
 
 /**

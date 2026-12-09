@@ -1,4 +1,4 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import { assertPaymentEvidence, headerValue } from '@aquarian-metals/coin-moebius-core';
 /**
  * PayPal server-side webhook verifiers.
  *
@@ -404,17 +404,6 @@ function extractTransmissionHeaders(
 		throw new Error('coin-moebius/paypal: missing one or more required paypal-* headers');
 	}
 	return { transmissionId, transmissionTime, certUrl, transmissionSig, authAlgo };
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
 }
 
 function normalizeBody(rawBody: unknown): string {

@@ -19,6 +19,15 @@ export {
 	majorToMinorUnits,
 } from './currency.js';
 
+export {
+	assertSafeRedirectUrl,
+	bytesToBase64,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from './security.js';
+
 /**
  * Narrow a `WebhookEvent` to its `PaymentResult` variant. Returns the
  * inner payment shape (without the `kind` discriminator) when the event

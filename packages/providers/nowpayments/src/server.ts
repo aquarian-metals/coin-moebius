@@ -1,4 +1,10 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import {
+	assertPaymentEvidence,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 /**
  * NOWPayments server-side IPN verifier. Implements the signature scheme
  * documented at <https://nowpayments.zendesk.com/hc/en-us/articles/21395546303389>:
@@ -114,17 +120,7 @@ export async function computeNowPaymentsSignature(
 	ipnSecret: string,
 ): Promise<string> {
 	const sorted = sortObjectRecursive(payload);
-	const message = new TextEncoder().encode(JSON.stringify(sorted));
-	const keyBytes = new TextEncoder().encode(ipnSecret);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-512' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return toHex(new Uint8Array(sigBuf));
+	return bytesToHex(await hmacSign('SHA-512', ipnSecret, JSON.stringify(sorted)));
 }
 
 /**
@@ -212,32 +208,4 @@ function mapPaymentStatus(status: string): PaymentResult['status'] {
 		default:
 			return 'pending';
 	}
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	// Hono normalises header names lowercase but be defensive about any caller
-	// that hands us a mixed-case map.
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }

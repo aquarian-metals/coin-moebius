@@ -1,4 +1,10 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import {
+	assertPaymentEvidence,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 /**
  * Coinbase Business server-side webhook verifier. Implements the Hook0 v1
  * signature scheme (Coinbase routes Business Checkout webhooks through Hook0;
@@ -173,17 +179,7 @@ export async function computeCoinbaseBusinessSignature(
 		headerNames.length === 0
 			? `${timestamp}.${rawBody}`
 			: `${timestamp}.${headerNames.join(' ')}.${headerValues.join('.')}.${rawBody}`;
-	const message = new TextEncoder().encode(signed);
-	const keyBytes = new TextEncoder().encode(webhookSecret);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return toHex(new Uint8Array(sigBuf));
+	return bytesToHex(await hmacSign('SHA-256', webhookSecret, signed));
 }
 
 /**
@@ -284,30 +280,4 @@ function normalizeBody(rawBody: unknown): string {
 	if (rawBody instanceof Uint8Array) return new TextDecoder().decode(rawBody);
 	if (rawBody && typeof rawBody === 'object') return JSON.stringify(rawBody);
 	throw new Error('coin-moebius/coinbase-business: unsupported body type');
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }

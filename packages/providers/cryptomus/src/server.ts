@@ -1,4 +1,4 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import { assertPaymentEvidence, timingSafeStringEqual } from '@aquarian-metals/coin-moebius-core';
 import type { PaymentStatus, WebhookEvent } from '@aquarian-metals/coin-moebius-core';
 import crypto from 'node:crypto';
 
@@ -234,13 +234,4 @@ function belowQuote(received: string, expected: string): boolean {
 	if (whole !== due) return whole < due;
 	const digits = Math.max(paidFraction.length, dueFraction.length);
 	return paidFraction.padEnd(digits, '0') < dueFraction.padEnd(digits, '0');
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
 }

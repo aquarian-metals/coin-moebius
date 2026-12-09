@@ -25,6 +25,7 @@ import type {
 	InitiateOptions,
 	PaymentResult,
 } from '@aquarian-metals/coin-moebius-core';
+import { assertSafeRedirectUrl } from '@aquarian-metals/coin-moebius-core';
 
 /** Client-side config. The Dodo API key + webhook secret stay server-side. */
 export interface DodoPaymentsProviderConfig {
@@ -97,23 +98,12 @@ export function createDodoPaymentsProvider(config: DodoPaymentsProviderConfig): 
 					metadata: options.metadata ?? {},
 					timestamp: Date.now(),
 				};
+				assertSafeRedirectUrl(payload.url, 'dodopayments');
 				callbacks.onPending?.(result);
-				assertSafeRedirectUrl(payload.url);
 				navigate(payload.url);
 			} catch (err) {
 				callbacks.onError(err instanceof Error ? err : new Error(String(err)));
 			}
 		},
 	};
-}
-
-function assertSafeRedirectUrl(url: string): void {
-	const parsed = new URL(url);
-	const local =
-		parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-	if (parsed.protocol !== 'https:' && !local) {
-		throw new Error(
-			`coin-moebius/dodopayments: redirect URL scheme "${parsed.protocol}" is not allowed`,
-		);
-	}
 }

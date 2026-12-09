@@ -32,6 +32,13 @@
  * library does not care.
  */
 
+import {
+	bytesToBase64,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 import type { PaymentStatus, WebhookEvent } from '@aquarian-metals/coin-moebius-core';
 import type { PaymentRecord, PaymentStore } from '@aquarian-metals/coin-moebius-server';
 import { BTC_DECIMALS, formatAtomic } from './amounts.js';
@@ -291,7 +298,7 @@ export function createBitcoinCreator(config: BitcoinCreatorConfig) {
 		const atomicAmount = toAtomic(quoted);
 		const btcAmount = fromAtomic(BigInt(atomicAmount));
 
-		const paymentId = PAYMENT_ID_PREFIX + toHex(randomBytes(8));
+		const paymentId = PAYMENT_ID_PREFIX + bytesToHex(randomBytes(8));
 		const address = await rpc<unknown>('getnewaddress', { label: paymentId });
 		if (typeof address !== 'string' || address.length === 0) {
 			throw new Error('coin-moebius/bitcoin: wallet returned no address');
@@ -881,7 +888,7 @@ export function createBitcoinIndexer(config: BitcoinIndexerConfig): BitcoinIndex
 
 /** HMAC-SHA256 of `body` keyed by `hmacSecret`, hex-encoded. */
 export async function computeBitcoinSignature(body: string, hmacSecret: string): Promise<string> {
-	return toHex(new Uint8Array(await hmacSha256(hmacSecret, body)));
+	return bytesToHex(await hmacSign('SHA-256', hmacSecret, body));
 }
 
 /**
@@ -964,7 +971,7 @@ function rpcCaller(config: BitcoinRpcConfig): Rpc {
 	const authorization =
 		config.rpcUser === undefined
 			? null
-			: `Basic ${base64Std(bytesOf(`${config.rpcUser}:${config.rpcPassword ?? ''}`))}`;
+			: `Basic ${bytesToBase64(new TextEncoder().encode(`${config.rpcUser}:${config.rpcPassword ?? ''}`))}`;
 
 	return async <T>(method: string, params: unknown): Promise<T> => {
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -1225,53 +1232,6 @@ function randomBytes(length: number): Uint8Array {
 	const bytes = new Uint8Array(length);
 	crypto.getRandomValues(bytes);
 	return bytes;
-}
-
-function bytesOf(text: string): Uint8Array<ArrayBuffer> {
-	return new TextEncoder().encode(text);
-}
-
-async function hmacSha256(secret: string, message: string): Promise<ArrayBuffer> {
-	const key = await crypto.subtle.importKey(
-		'raw',
-		bytesOf(secret),
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
-	);
-	return crypto.subtle.sign('HMAC', key, bytesOf(message));
-}
-
-function base64Std(bytes: Uint8Array): string {
-	let binary = '';
-	for (const b of bytes) binary += String.fromCharCode(b);
-	return btoa(binary);
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }
 
 async function refusalOf(response: Response): Promise<string> {

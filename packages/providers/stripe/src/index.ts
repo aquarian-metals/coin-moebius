@@ -3,6 +3,7 @@ import type {
 	InitiateOptions,
 	PaymentResult,
 } from '@aquarian-metals/coin-moebius-core';
+import { assertSafeRedirectUrl } from '@aquarian-metals/coin-moebius-core';
 
 export interface StripeProviderConfig {
 	/**
@@ -73,6 +74,8 @@ export default function createStripeProvider(config: StripeProviderConfig = {}):
 					throw new Error('coin-moebius/stripe: session endpoint did not return url');
 				}
 
+				assertSafeRedirectUrl(url, 'stripe');
+
 				// Fire the pending callback before navigating away so callers
 				// can record the in-flight checkout in their analytics or UI
 				// state. The buyer's browser will be on Stripe's hosted page
@@ -87,7 +90,6 @@ export default function createStripeProvider(config: StripeProviderConfig = {}):
 					timestamp: Date.now(),
 				});
 
-				assertSafeRedirectUrl(url);
 				window.location.assign(url);
 			} catch (err) {
 				callbacks.onError(err instanceof Error ? err : new Error(String(err)));
@@ -96,13 +98,4 @@ export default function createStripeProvider(config: StripeProviderConfig = {}):
 	};
 
 	return provider;
-}
-
-function assertSafeRedirectUrl(url: string): void {
-	const parsed = new URL(url);
-	const local =
-		parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-	if (parsed.protocol !== 'https:' && !local) {
-		throw new Error(`coin-moebius/stripe: redirect URL scheme "${parsed.protocol}" is not allowed`);
-	}
 }

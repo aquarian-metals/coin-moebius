@@ -1,4 +1,10 @@
-import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
+import {
+	assertPaymentEvidence,
+	bytesToHex,
+	headerValue,
+	hmacSign,
+	timingSafeStringEqual,
+} from '@aquarian-metals/coin-moebius-core';
 /**
  * Authorize.Net server-side webhook verifier. Implements Authorize.Net's
  * HMAC-SHA512 signature scheme:
@@ -110,16 +116,7 @@ export async function computeAuthorizenetSignature(
 	rawBody: Uint8Array,
 	signatureKey: string,
 ): Promise<string> {
-	const keyBytes = new TextEncoder().encode(signatureKey);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		keyBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-512' },
-		false,
-		['sign'],
-	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, rawBody);
-	return toHex(new Uint8Array(sigBuf));
+	return bytesToHex(await hmacSign('SHA-512', signatureKey, rawBody));
 }
 
 // --- event → PaymentResult -------------------------------------------------
@@ -372,32 +369,6 @@ function bodyToBytes(rawBody: unknown): Uint8Array {
 		return new TextEncoder().encode(JSON.stringify(rawBody));
 	}
 	throw new Error('coin-moebius/authorizenet: unsupported body type');
-}
-
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
-function toHex(bytes: Uint8Array): string {
-	let out = '';
-	for (const b of bytes) out += b.toString(16).padStart(2, '0');
-	return out;
 }
 
 /**

@@ -33,7 +33,11 @@ import { assertPaymentEvidence } from '@aquarian-metals/coin-moebius-core';
  */
 
 import {
+	bytesToBase64,
+	headerValue,
+	hmacSign,
 	minorToMajorUnits,
+	timingSafeStringEqual,
 	type PaymentResult,
 	type SubscriptionEvent,
 	type SubscriptionStatus,
@@ -259,17 +263,9 @@ export async function computeDodoSignature(
 	body: string,
 	webhookSecret: string,
 ): Promise<string> {
-	const secretBytes = decodeSecret(webhookSecret);
-	const message = new TextEncoder().encode(`${id}.${timestamp}.${body}`);
-	const key = await crypto.subtle.importKey(
-		'raw',
-		secretBytes as BufferSource,
-		{ name: 'HMAC', hash: 'SHA-256' },
-		false,
-		['sign'],
+	return bytesToBase64(
+		await hmacSign('SHA-256', decodeSecret(webhookSecret), `${id}.${timestamp}.${body}`),
 	);
-	const sigBuf = await crypto.subtle.sign('HMAC', key, message);
-	return bytesToBase64(new Uint8Array(sigBuf));
 }
 
 /**
@@ -496,35 +492,9 @@ function parseIsoToUnixSeconds(iso: string | undefined): number | null {
 	return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
 }
 
-function headerValue(
-	headers: Record<string, string | undefined>,
-	name: string,
-): string | undefined {
-	const lower = name.toLowerCase();
-	for (const [key, value] of Object.entries(headers)) {
-		if (key.toLowerCase() === lower) return value;
-	}
-	return undefined;
-}
-
-function timingSafeStringEqual(a: string, b: string): boolean {
-	if (a.length !== b.length) return false;
-	let mismatch = 0;
-	for (let i = 0; i < a.length; i++) {
-		mismatch |= a.charCodeAt(i) ^ b.charCodeAt(i);
-	}
-	return mismatch === 0;
-}
-
 function base64ToBytes(b64: string): Uint8Array {
 	const binary = atob(b64);
 	const bytes = new Uint8Array(binary.length);
 	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
 	return bytes;
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-	let binary = '';
-	for (const b of bytes) binary += String.fromCharCode(b);
-	return btoa(binary);
 }

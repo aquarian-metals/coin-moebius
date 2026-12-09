@@ -26,6 +26,7 @@ import type {
 	InitiateOptions,
 	PaymentResult,
 } from '@aquarian-metals/coin-moebius-core';
+import { assertSafeRedirectUrl } from '@aquarian-metals/coin-moebius-core';
 
 export interface PaypalProviderConfig {
 	/** Full URL of the session endpoint that returns `{ url: payer-action }`. */
@@ -91,21 +92,12 @@ export function createPaypalProvider(config: PaypalProviderConfig): PaymentProvi
 					metadata: options.metadata ?? {},
 					timestamp: Date.now(),
 				};
+				assertSafeRedirectUrl(payload.url, 'paypal');
 				callbacks.onPending?.(result);
-				assertSafeRedirectUrl(payload.url);
 				navigate(payload.url);
 			} catch (err) {
 				callbacks.onError(err instanceof Error ? err : new Error(String(err)));
 			}
 		},
 	};
-}
-
-function assertSafeRedirectUrl(url: string): void {
-	const parsed = new URL(url);
-	const local =
-		parsed.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname);
-	if (parsed.protocol !== 'https:' && !local) {
-		throw new Error(`coin-moebius/paypal: redirect URL scheme "${parsed.protocol}" is not allowed`);
-	}
 }
