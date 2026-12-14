@@ -14,6 +14,15 @@ if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Expected a release 
 const tag = 'v' + version;
 const head = git('rev-parse', 'HEAD');
 
+function publishedVersions(name) {
+	try {
+		return JSON.parse(capture('npm', 'view', name, 'versions', '--json', '--prefer-online'));
+	} catch (error) {
+		if (error.stdout && JSON.parse(error.stdout).error?.code === 'E404') return [];
+		throw error;
+	}
+}
+
 function checkSource() {
 	if (git('branch', '--show-current') !== 'main' || git('status', '--porcelain')) {
 		throw new Error('Release from clean main.');
@@ -51,9 +60,7 @@ capture('npm', 'whoami');
 run('npm', 'run', 'verify');
 checkSource();
 for (const { workspace, name } of targets) {
-	const published = JSON.parse(
-		capture('npm', 'view', name, 'versions', '--json', '--prefer-online'),
-	);
+	const published = publishedVersions(name);
 	if (!published.includes(version)) {
 		execFileSync('npm', ['publish', '--access', 'public', '--tag', 'latest', '--ignore-scripts'], {
 			cwd: resolve(root, workspace),
