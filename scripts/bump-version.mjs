@@ -1,70 +1,22 @@
 #!/usr/bin/env node
-/**
- * Set every PUBLIC package to a target version and update internal dependency
- * ranges to match. This is the canonical bumper, called by scripts/release.mjs;
- * it can also be run directly via `npm run bump <version>`. Keeps all public
- * packages on a single locked version (fixed versioning) so "the version" is
- * unambiguous across npm and git.
- *
- * Usage:  node scripts/bump-version.mjs <version>
- */
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { baseline, plan, read, root } from './release-plan.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const TARGET = process.argv[2];
-if (!TARGET || !/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(TARGET)) {
-	console.error(`Usage: node scripts/bump-version.mjs <version>   (got: ${TARGET ?? '<none>'})`);
-	process.exit(1);
-}
-
-const workspaces = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).workspaces;
-const pkgPaths = workspaces
-	.map((w) => resolve(root, w, 'package.json'))
-	.filter((p) => existsSync(p));
-
-// Bump set: public packages under packages/ (excludes private element, the
-// private examples demo, and the private root).
-const bumpNames = new Set();
-for (const p of pkgPaths) {
-	const j = JSON.parse(readFileSync(p, 'utf8'));
-	if (j.private === true) continue;
-	if (!p.includes(`${root}/packages/`)) continue;
-	bumpNames.add(j.name);
-}
-
-const DEP_FIELDS = ['dependencies', 'peerDependencies', 'devDependencies', 'optionalDependencies'];
-let changed = 0;
-for (const p of pkgPaths) {
-	const j = JSON.parse(readFileSync(p, 'utf8'));
-	let touched = false;
-
-	if (bumpNames.has(j.name) && j.version !== TARGET) {
-		j.version = TARGET;
-		touched = true;
-	}
-
-	for (const field of DEP_FIELDS) {
-		const deps = j[field];
-		if (!deps) continue;
-		for (const [name, range] of Object.entries(deps)) {
-			if (!bumpNames.has(name)) continue; // don't touch deps on private pkgs (e.g. element "*")
-			const op = range.startsWith('^') ? '^' : range.startsWith('~') ? '~' : '';
-			const next = `${op}${TARGET}`;
-			if (deps[name] !== next) {
-				deps[name] = next;
-				touched = true;
-			}
-		}
-	}
-
-	if (touched) {
-		writeFileSync(p, JSON.stringify(j, null, '\t') + '\n');
-		changed++;
-		console.log(`  ${j.name} → ${bumpNames.has(j.name) ? TARGET : '(deps only)'}`);
-	}
-}
-console.log(
-	`✓ set ${bumpNames.size} public package(s) to ${TARGET}; rewrote ${changed} package.json file(s)`,
-);
+if (process.argv.length !== 3 || process.argv[2] !== '--apply-plan')
+	throw Error('Use a reviewed release-plan.json and --apply-plan. A shared version is prohibited.');
+const targets = plan(baseline(), true);
+if (!targets.length) throw Error('No package changes planned.');
+const lock = read('package-lock.json');
+const updates = targets.map(({ workspace, version }) => {
+	const file = workspace + '/package.json';
+	const pkg = read(file);
+	if (lock.packages[workspace]?.version !== pkg.version)
+		throw Error('Lockfile mismatch for ' + workspace);
+	lock.packages[workspace].version = version;
+	pkg.version = version;
+	return [file, JSON.stringify(pkg, null, '\t') + '\n'];
+});
+for (const [file, data] of updates) writeFileSync(resolve(root, file), data);
+writeFileSync(resolve(root, 'package-lock.json'), JSON.stringify(lock, null, '\t') + '\n');
+console.table(plan());

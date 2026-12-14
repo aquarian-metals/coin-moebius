@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ^22.24.0
@@ -30,6 +32,7 @@ jobs:
       # consumes the lockfile the same way dev does.
       - run: npm install -g npm@11
       - run: npm ci
+      - run: npm run check:release
       # Build first so inter-workspace imports (e.g., providers/cryptomus
       # importing types from coin-moebius-core) can resolve through each
       # package's `main`/`types` fields. Without dist/ in place, ESLint's

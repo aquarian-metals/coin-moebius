@@ -1,81 +1,90 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
+import {
+	baseline,
+	capture,
+	checkRegistry,
+	confirmTargets,
+	git,
+	plan,
+	root,
+} from './release-plan.mjs';
 
-const root = fileURLToPath(new URL('../', import.meta.url));
-const read = (file) => JSON.parse(readFileSync(resolve(root, file), 'utf8'));
-const capture = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, encoding: 'utf8' }).trim();
-const run = (cmd, ...args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit' });
-const git = (...args) => capture('git', ...args);
-const version = process.argv[2];
-if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('Expected a release version.');
-const tag = 'v' + version;
+const args = process.argv.slice(2);
+if (args.length && args[0] !== '--publish')
+	throw Error('A shared release version is prohibited. Run npm run release to preview.');
 const head = git('rev-parse', 'HEAD');
+const base = baseline();
+const targets = plan(base);
+console.log('Base', base, 'commit', head);
+console.table(targets.map(({ name, from, version, reason }) => ({ name, from, version, reason })));
+if (!args.length) process.exit(0);
+confirmTargets(args, head, targets);
 
-function publishedVersions(name) {
+const run = (cmd, ...argv) => execFileSync(cmd, argv, { cwd: root, stdio: 'inherit' });
+const tag = 'sdk-release-' + head;
+function checkSource() {
+	if (
+		git('branch', '--show-current') !== 'main' ||
+		git('status', '--porcelain') ||
+		git('rev-parse', 'HEAD') !== head ||
+		git('ls-remote', 'origin', 'refs/heads/main').split('\t')[0] !== head
+	)
+		throw Error('Release from clean, current main.');
+	if (!git('ls-remote', 'origin', 'refs/tags/' + base)) throw Error('Missing remote baseline.');
+	if (git('ls-remote', 'origin', 'refs/tags/' + tag)) throw Error('Release already tagged.');
+}
+function lookup(name) {
 	try {
-		return JSON.parse(capture('npm', 'view', name, 'versions', '--json', '--prefer-online'));
+		return JSON.parse(capture('npm', 'view', name, '--json', '--prefer-online'));
 	} catch (error) {
-		if (error.stdout && JSON.parse(error.stdout).error?.code === 'E404') return [];
+		if (error.stdout && JSON.parse(error.stdout).error?.code === 'E404') return null;
 		throw error;
 	}
 }
-
-function checkSource() {
-	if (git('branch', '--show-current') !== 'main' || git('status', '--porcelain')) {
-		throw new Error('Release from clean main.');
+function pending(pkg) {
+	const info = lookup(pkg.name);
+	if (!info && pkg.from === null) return true;
+	if (info?.versions?.includes(pkg.version)) {
+		checkRegistry(pkg, info, head);
+		return false;
 	}
 	if (
-		git('rev-parse', 'HEAD') !== head ||
-		git('ls-remote', 'origin', 'refs/heads/main').split('\t')[0] !== head
-	) {
-		throw new Error('Local and remote main must match the verified commit.');
-	}
+		!info ||
+		!Array.isArray(info.versions) ||
+		info['dist-tags']?.latest !== pkg.from ||
+		info.version !== pkg.from
+	)
+		throw Error('Unexpected registry baseline for ' + pkg.name);
+	return true;
 }
-
 checkSource();
-if (git('tag', '-l', tag) || git('ls-remote', 'origin', 'refs/tags/' + tag)) {
-	throw new Error('Release tag already exists.');
-}
-const previous = git('describe', '--tags', '--match', 'v[0-9]*', '--abbrev=0');
-const changed = new Set(git('diff', '--name-only', previous, head, '--', 'packages').split('\n'));
-const targets = [];
-for (const workspace of read('package.json').workspaces) {
-	const path = workspace + '/package.json';
-	const pkg = read(path);
-	if (!workspace.startsWith('packages/') || pkg.private || !changed.has(path)) continue;
-	const old = git('ls-tree', '--name-only', previous, '--', path);
-	if (old && JSON.parse(git('show', previous + ':' + path)).version === pkg.version) continue;
-	if (pkg.version !== version) throw new Error('Unexpected version for ' + pkg.name);
-	targets.push({ workspace, name: pkg.name });
-}
-if (!targets.length) throw new Error('No version changes to publish.');
-console.log(
-	'Release packages:',
-	targets.map(({ name }) => name),
-);
-capture('npm', 'whoami');
+if (capture('npm', 'whoami') !== 'aquarianmetals') throw Error('Unexpected npm account.');
 run('npm', 'run', 'verify');
 checkSource();
-for (const { workspace, name } of targets) {
-	const published = publishedVersions(name);
-	if (!published.includes(version)) {
-		execFileSync('npm', ['publish', '--access', 'public', '--tag', 'latest', '--ignore-scripts'], {
-			cwd: resolve(root, workspace),
-			stdio: 'inherit',
-		});
+const missing = targets.filter(pending);
+for (const pkg of missing) {
+	checkSource();
+	if (!pending(pkg)) continue;
+	execFileSync('npm', ['publish', '--access', 'public', '--tag', 'latest', '--ignore-scripts'], {
+		cwd: resolve(root, pkg.workspace),
+		stdio: 'inherit',
+	});
+}
+for (const pkg of targets) {
+	let info = lookup(pkg.name);
+	for (let i = 0; i < 60 && (!info || info.version === pkg.from); i++) {
+		await wait(10000);
+		info = lookup(pkg.name);
 	}
-	const info = JSON.parse(
-		capture('npm', 'view', name + '@' + version, '--json', '--prefer-online'),
-	);
-	if (info.gitHead !== head || info['dist-tags'].latest !== version) {
-		throw new Error('Check the registry version and source for ' + name);
-	}
+	if (!info) throw Error('Still waiting for ' + pkg.name);
+	checkRegistry(pkg, info, head);
 }
 checkSource();
-run('git', 'tag', '-a', tag, '-m', tag, head);
+if (!git('tag', '-l', tag)) run('git', 'tag', '-a', tag, '-m', tag, head);
+if (git('rev-list', '-n', '1', tag) !== head) throw Error('Unexpected release tag.');
 run('npm', 'run', 'verify');
 checkSource();
 run('git', 'push', 'origin', 'refs/tags/' + tag);
