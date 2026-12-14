@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Every public package in this repo moves in lockstep on one version number, so a
 caret range like `^4.2.0` rolls the whole family forward together.
 
+## [4.7.0] — 2026-12-14
+
+### Node.js requirements
+
+- Use Node.js 22.24.0, 24.24.0 or 26.15.0, or a newer release in the same line. These versions include the December security fixes. npm warns if you install the SDK on an older version.
+
+### Payment status and checkout
+
+- `createStatusSubscriber` now stops checking when a payment fails, is refunded or is disputed. If you provide `onFailed`, it runs once with the payment record. If you used `onTimeout` for these outcomes, move that handling to `onFailed`.
+- Stripe, PayPal, Square, Coinbase Business, Dodo Payments, MakePay and NOWPayments now check the checkout link before calling `onPending`. An invalid link no longer triggers a pending payment notice.
+
+### New exports
+
+- `coin-moebius` and `coin-moebius-core` now export six helpers for checking links, reading headers, signing data, comparing strings and encoding bytes. They are `assertSafeRedirectUrl`, `headerValue`, `hmacSign`, `timingSafeStringEqual`, `bytesToBase64` and `bytesToHex`.
+
 ## [4.6.0] — 2026-12-05
 
 ### Requirements
