@@ -340,6 +340,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 
 	return {
 		verifyBeam,
+		verifyBeamInvoices: direct,
 		create,
 		recover,
 		holdForReview,

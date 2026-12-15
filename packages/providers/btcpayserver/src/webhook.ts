@@ -91,6 +91,7 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 			const holdBeam =
 				beam &&
 				(!server.verifyBeam ||
+					(server.verifyBeamInvoices && event.metadata !== undefined) ||
 					state !== 'settled' ||
 					event.type !== 'InvoiceSettled' ||
 					event.status !== 'Settled' ||

@@ -674,6 +674,8 @@ describe('BeamPay invoice permissions', () => {
 			expect((await notify({ metadata: { orderId } }))?.status).toBe('pending');
 			expect((await notify({ amount: 2 }))?.status).toBe('pending');
 			expect((await notify())?.status).toBe('success');
+			expect((await notify({ metadata: { orderId } }))?.status).toBe('pending');
+			expect((await notify())?.status).toBe('success');
 			expect((await server.status(orderId, orderToken)).state).toBe('settled');
 			expect(
 				fetcher.mock.calls.some(([url]) => typeof url === 'string' && url.includes('/wallet/')),
