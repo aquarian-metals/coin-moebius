@@ -219,7 +219,28 @@ function beamServer() {
 }
 
 describe('Beam Mimblewimble compatibility server', () => {
-	it('requires isolated test mode and the BEAM scale', () => {
+	it('only accepts isolated mainnet BeamPay through a restricted proxy with receipt checks', () => {
+		const { config, fetcher } = beamServer();
+		const live = {
+			...config,
+			mode: 'live' as const,
+			serverUrl: 'https://checkout.example.org',
+			apiKey: 'cmbeam1_' + 'a'.repeat(64),
+			verifyBeamReceipts: true,
+			routes: [{ ...beamRoute, network: 'mainnet' }],
+		};
+		expect(() => createBTCPayServer(live)).not.toThrow();
+		for (const change of [
+			{ isolatedBeamStore: false },
+			{ verifyBeamReceipts: false },
+			{ apiKey: 'bps_' + 'a'.repeat(64) },
+			{ routes: [{ ...beamRoute, network: 'regtest' }] },
+		]) {
+			expect(() => createBTCPayServer({ ...live, ...change })).toThrow();
+		}
+		expect(fetcher).not.toHaveBeenCalled();
+	});
+	it('requires isolation and the BEAM scale', () => {
 		const { config, fetcher } = beamServer();
 		expect(() => createBTCPayServer({ ...config, isolatedBeamStore: false })).toThrow();
 		expect(() =>

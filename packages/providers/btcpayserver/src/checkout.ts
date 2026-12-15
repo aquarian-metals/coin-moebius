@@ -52,7 +52,9 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	);
 	const beam = profile === 'beam';
 	ensure(
-		!beam || (config.mode === 'test' && config.isolatedBeamStore === true),
+		!beam ||
+			(config.isolatedBeamStore === true &&
+				(config.mode === 'test' || (verifyBeam && /^cmbeam1_[a-f0-9]{64}$/.test(config.apiKey)))),
 		'BEAM_REQUIRES_ISOLATION',
 	);
 	const routes = new Map<string, BTCPayRoute>();
@@ -64,7 +66,10 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 		ensure(expectedScale === undefined || expectedScale === route.scale, 'INVALID_SCALE');
 		if (beam)
 			ensure(
-				route.methodId === 'BEAM' && route.currency === 'BEAM' && route.scale === 8,
+				route.methodId === 'BEAM' &&
+					(config.mode === 'test' || route.network === 'mainnet') &&
+					route.currency === 'BEAM' &&
+					route.scale === 8,
 				'INVALID_BEAM_ROUTE',
 			);
 		if (profile === 'pirate')
