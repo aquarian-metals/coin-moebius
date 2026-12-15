@@ -188,8 +188,11 @@ second signed event must never release a second copy. Recheck missed updates on 
 - The [Pirate Chain](https://github.com/PirateNetwork/btcpayserver/tree/fb9b40b431bd0c189a1a2e0ad185345591a6169f) profile
   (`pirate`) accepts ARRR at eight decimal places. Verify the shielded address and an independent ARRR rate.
 - The [Beam](https://github.com/vsnation/btcpay-beam/blob/757ff4774d4b774d71cc511b3c11d2cc3c440a76/app/routes/invoices.py)
-  profile (`beam`) requires `isolatedBeamStore: true` in test mode. Pass a verified price in BEAM and check it in whole
-  groth (100,000,000 per BEAM). Settlement stays under review.
+  profile (`beam`) requires `isolatedBeamStore: true`. Use a dedicated receiving wallet. Pass the exact BEAM price
+  in whole groth (100,000,000 per BEAM). Live use requires `verifyBeamReceipts: true`, mainnet and an invoice proxy
+  with a separate `cmbeam1_` credential followed by 64 lowercase hex digits. Keep the BeamPay key on the seller's server.
+  The proxy must restrict access to invoices and receipt reads. The prefix alone grants no protection. Without receipt
+  checks, test settlements stay under review.
 - The [Grin plugin](https://github.com/Such-Software/btcpayserver-grin-plugin/tree/2160c0ff19ed2679cee1e4eac727502085cccc41)
   uses `createGrinExchange` separately with version 1.3.5. Supply a trusted transport and a wallet validator for
   the signed reply. Guard repeated submissions in durable storage and match confirmations to the original Greenfield
