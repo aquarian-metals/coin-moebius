@@ -522,3 +522,32 @@ describe('isolated Beam wallet receipts', () => {
 		expect((await server.status(orderId, orderToken)).state).toBe('review');
 	});
 });
+
+it('binds legacy Pirate webhooks without metadata to the stored invoice after signature verification', async () => {
+	const { server } = pirateServer();
+	await server.create(terms);
+	await server.selectMethod(orderId, orderToken, 'ARRR');
+	const webhookSecret = 'local_secret';
+	const verifier = createBTCPayServerVerifier({
+		server,
+		webhookSecret,
+		webhookId: 'hook',
+		pirateOrderId: orderId,
+	});
+	function send(patch: Sample) {
+		const body = JSON.stringify({
+			type: 'InvoiceSettled',
+			storeId,
+			invoiceId,
+			webhookId: 'hook',
+			deliveryId: 'delivery',
+			...patch,
+		});
+		const sig = 'sha256=' + createHmac('sha256', webhookSecret).update(body).digest('hex');
+		return verifier.verify(body, { 'BTCPay-Sig': sig });
+	}
+	expect(await send({})).toMatchObject({ status: 'pending', paymentId: orderId });
+	await expect(send({ orderId: 'other' })).rejects.toThrow();
+	await expect(send({ invoiceId: 'other' })).rejects.toThrow();
+	await expect(send({ metadata: { orderId: 'other' } })).rejects.toThrow();
+});

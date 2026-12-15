@@ -11,6 +11,7 @@ export interface BTCPayServerVerifierConfig {
 	server: BTCPayServer;
 	webhookSecret: string;
 	webhookId: string;
+	pirateOrderId?: string;
 }
 
 const maxWebhookBytes = 1024 * 1024;
@@ -67,7 +68,12 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 				event.type === 'InvoiceRefund' || event.manuallyMarked === true || event.overPaid === true;
 			if (!recognized && !hold) return null;
 			const invoiceId = identifier(event.invoiceId);
-			const orderId = identifier(beam ? event.orderId : record(event.metadata).orderId);
+			const pirate = server.profile === 'pirate' && event.metadata === undefined;
+			const orderId = identifier(
+				beam ? event.orderId : pirate ? config.pirateOrderId : record(event.metadata).orderId,
+			);
+			if (pirate && event.orderId !== undefined)
+				ensure(event.orderId === orderId, 'ORDER_MISMATCH');
 			if (beam && event.metadata !== undefined)
 				ensure(record(event.metadata).orderId === orderId, 'ORDER_MISMATCH');
 			if (hold) await server.holdForReview(orderId, invoiceId);
