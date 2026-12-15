@@ -572,3 +572,114 @@ it('binds legacy Pirate webhooks without metadata to the stored invoice after si
 	await expect(send({ invoiceId: 'other' })).rejects.toThrow();
 	await expect(send({ metadata: { orderId: 'other' } })).rejects.toThrow();
 });
+
+describe('BeamPay invoice permissions', () => {
+	function directStore() {
+		const { config, fetcher, invoice, methods } = beamServer();
+		const apiKey = 'bps_' + 'a'.repeat(64);
+		const permissions = [
+			'btcpay.store.cancreateinvoice:store1',
+			'btcpay.store.canviewinvoices:store1',
+		];
+		const info = { network: 'regtest', walletConnected: true, supportedPaymentMethods: ['BEAM'] };
+		const access = { status: 403, detail: 'User session required' };
+		const fallback = fetcher.getMockImplementation()!;
+		fetcher.mockImplementation(async (url, init) => {
+			const path = new URL(typeof url === 'string' ? url : '').pathname;
+			if (path.endsWith('/server/info')) return Response.json(info);
+			if (path.endsWith('/stores/store1'))
+				return Response.json({ detail: access.detail }, { status: access.status });
+			if (path.endsWith('/api-keys/current'))
+				return Response.json({ apiKey: 'bps_aaaa...', permissions });
+			if (path === invoices && init?.method === 'GET') return Response.json([]);
+			return fallback(url, init);
+		});
+		const server = createBTCPayServer({
+			...config,
+			apiKey,
+			verifyBeamInvoices: true,
+			routes: [{ ...beamRoute, network: 'regtest' }],
+		});
+		const webhookSecret = 'private_test_secret';
+		const verifier = createBTCPayServerVerifier({ server, webhookSecret, webhookId: 'hook' });
+		const notify = (patch: Sample = {}) => {
+			const body = JSON.stringify({
+				storeId,
+				invoiceId,
+				orderId,
+				type: 'InvoiceSettled',
+				status: 'Settled',
+				amount: 1.25,
+				currency: 'BEAM',
+				...patch,
+			});
+			const mac = createHmac('sha256', webhookSecret).update(body).digest('hex');
+			return verifier.verify(body, { 'BTCPay-Sig': 'sha256=' + mac });
+		};
+		return { server, notify, fetcher, info, permissions, access, invoice, methods };
+	}
+	it('rejects legacy servers, broad grants, extra permissions, wrong stores and wrong networks before creating invoices', async () => {
+		const { server, access, permissions, info, fetcher } = directStore();
+		access.status = 200;
+		await expect(server.create(beamTerms)).rejects.toThrow();
+		access.status = 403;
+		for (const invalid of [
+			'btcpay.store.cancreateinvoice',
+			'btcpay.store.cancreateinvoice:other',
+			'all',
+		]) {
+			permissions[0] = invalid;
+			await expect(server.create(beamTerms)).rejects.toThrow();
+		}
+		permissions[0] = 'btcpay.store.cancreateinvoice:store1';
+		permissions.push('all');
+		await expect(server.create(beamTerms)).rejects.toThrow();
+		permissions.pop();
+		info.network = 'mainnet';
+		await expect(server.create(beamTerms)).rejects.toThrow();
+		expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(true);
+	});
+	it.each(['HighSpeed', 'MediumSpeed', 'LowMediumSpeed', 'LowSpeed'])(
+		'waits for signed automatic settlement under %s',
+		async (speedPolicy) => {
+			const { server, notify, fetcher, invoice, methods } = directStore();
+			invoice.checkoutLink = 'http://127.0.0.1:8420/i/invoice1';
+			invoice.checkout = { speedPolicy, paymentTolerance: 0 };
+			invoice.createdTime = new Date(issued * 1000).toISOString();
+			await server.create(beamTerms);
+			const post = fetcher.mock.calls.find(([, init]) => init?.method === 'POST');
+			expect(
+				JSON.parse(typeof post?.[1]?.body === 'string' ? post[1].body : 'null').checkout,
+			).not.toHaveProperty('speedPolicy');
+			await server.selectMethod(orderId, orderToken, 'BEAM');
+			const payments = [
+				{
+					txId: 'ab'.repeat(16),
+					value: 1.25,
+					status: 'Registering',
+					confirmations: 0,
+					receivedTime: new Date(issued * 1000).toISOString(),
+				},
+			];
+			Object.assign(methods[0], { payments, totalPaid: '1.25', amountPaid: '1.25' });
+			Object.assign(invoice, {
+				status: 'Processing',
+				amountDue: '0',
+				amountPaid: '1.25',
+				payments,
+			});
+			expect((await notify())?.status).toBe('pending');
+			invoice.status = 'Settled';
+			expect((await server.status(orderId, orderToken)).state).toBe('checking');
+			expect((await notify({ metadata: { orderId } }))?.status).toBe('pending');
+			expect((await notify({ amount: 2 }))?.status).toBe('pending');
+			expect((await notify())?.status).toBe('success');
+			expect((await server.status(orderId, orderToken)).state).toBe('settled');
+			expect(
+				fetcher.mock.calls.some(([url]) => typeof url === 'string' && url.includes('/wallet/')),
+			).toBe(false);
+			payments[0].txId = 'cd'.repeat(16);
+			expect((await server.status(orderId, orderToken)).state).toBe('review');
+		},
+	);
+});

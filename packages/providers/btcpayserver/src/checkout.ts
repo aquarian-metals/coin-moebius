@@ -1,4 +1,5 @@
-import { beamSettlement } from './beam.js';
+import { verifyBeamAccess } from './beam-access.js';
+import { beamSettlement, signedNotice } from './beam.js';
 import type { BTCPayCheckout, BTCPayInstructions } from './contract.js';
 import {
 	currencyCode,
@@ -27,6 +28,7 @@ export interface BTCPayServerConfig extends BTCPayConnection {
 	profile?: BTCPayProfile;
 	isolatedBeamStore?: boolean;
 	verifyBeamReceipts?: boolean;
+	verifyBeamInvoices?: boolean;
 }
 
 export type BTCPayServer = ReturnType<typeof createBTCPayServer>;
@@ -46,15 +48,28 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	const { origin, scope: connectionScope, request } = transport(config);
 	const { orders, storeId, profile = 'greenfield' } = config;
 	ensure(profile === 'greenfield' || profile === 'pirate' || profile === 'beam', 'INVALID_PROFILE');
-	const verifyBeam = profile === 'beam' && config.verifyBeamReceipts === true;
+	const direct = config.verifyBeamInvoices === true;
+	ensure(
+		!direct ||
+			(profile === 'beam' &&
+				!config.verifyBeamReceipts &&
+				/^bps_[a-f0-9]{64}$/.test(config.apiKey)),
+		'INVALID_BEAM_KEY',
+	);
+	const verifyBeam = profile === 'beam' && (direct || config.verifyBeamReceipts === true);
+	const access = { ...config };
 	const scope = JSON.stringify(
-		verifyBeam ? [connectionScope, profile, 'verify-receipts'] : [connectionScope, profile],
+		verifyBeam
+			? [connectionScope, profile, direct ? 'verify-invoices' : 'verify-receipts']
+			: [connectionScope, profile],
 	);
 	const beam = profile === 'beam';
 	ensure(
 		!beam ||
 			(config.isolatedBeamStore === true &&
-				(config.mode === 'test' || (verifyBeam && /^cmbeam1_[a-f0-9]{64}$/.test(config.apiKey)))),
+				(direct ||
+					config.mode === 'test' ||
+					(verifyBeam && /^cmbeam1_[a-f0-9]{64}$/.test(config.apiKey)))),
 		'BEAM_REQUIRES_ISOLATION',
 	);
 	const routes = new Map<string, BTCPayRoute>();
@@ -67,7 +82,9 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 		if (beam)
 			ensure(
 				route.methodId === 'BEAM' &&
-					(config.mode === 'test' || route.network === 'mainnet') &&
+					(config.mode === 'test'
+						? !direct || route.network === 'regtest'
+						: route.network === 'mainnet') &&
 					route.currency === 'BEAM' &&
 					route.scale === 8,
 				'INVALID_BEAM_ROUTE',
@@ -88,7 +105,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	ensure(routes.size > 0 && routes.size <= 100, 'INVALID_ROUTES');
 	const invoices = '/api/v1/stores/' + storeId + '/invoices';
 	const inspect = (data: unknown, order: BTCPayOrder) =>
-		checkInvoice(data, order, profile, storeId, origin);
+		checkInvoice(data, order, profile, storeId, origin, direct);
 
 	async function load(id: string) {
 		const order = await orders.load(identifier(id));
@@ -103,6 +120,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	}
 
 	async function snapshot(order: BTCPayOrder) {
+		if (direct) await verifyBeamAccess(access);
 		const path = invoices + '/' + identifier(order.invoiceId);
 		const modern = profile === 'greenfield';
 		const { invoice } = inspect(
@@ -119,10 +137,14 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 						order,
 						invoice,
 						methods.map((m) => m.raw),
-						() =>
-							request(
-								'/api/v1/stores/' + storeId + '/payment-methods/BEAM/wallet/transactions?count=200',
-							),
+						direct
+							? undefined
+							: () =>
+									request(
+										'/api/v1/stores/' +
+											storeId +
+											'/payment-methods/BEAM/wallet/transactions?count=200',
+									),
 					)
 				: await paymentState(
 						order,
@@ -134,7 +156,11 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 		return { invoice, methods, state };
 	}
 
-	async function view(order: BTCPayOrder, selected?: string): Promise<BTCPayCheckout> {
+	async function view(
+		order: BTCPayOrder,
+		selected?: string,
+		beamNotice = false,
+	): Promise<BTCPayCheckout> {
 		const base = { version: 1 as const, ...termsFor(order) };
 		if (order.observed === 'review' && !order.invoiceId) return { ...base, state: 'review' };
 		ensure(order.invoiceId, 'CREATE_UNRESOLVED');
@@ -155,7 +181,11 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 			}
 		}
 		if (current.state) {
-			if (order.observed !== current.state) await save(order, { observed: current.state });
+			if (direct && current.state === 'settled' && !order.beamTransaction) {
+				if (!beamNotice) return { ...base, state: 'checking' };
+				const beamTransaction = identifier(list(current.invoice.payments)[0]?.txId);
+				await save(order, { observed: 'settled', beamTransaction });
+			} else if (order.observed !== current.state) await save(order, { observed: current.state });
 			return { ...base, state: current.state };
 		}
 		const choice = selected ?? order.quote?.methodId;
@@ -208,6 +238,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 		const order = await load(orderId);
 		ensure(!order.createRefused, 'CREATE_REFUSED');
 		if (order.invoiceId || order.observed === 'review') return view(order);
+		if (direct) await verifyBeamAccess(access);
 		const matches = list(
 			await request(invoices + '?orderId=' + order.orderId + '&includeArchived=true'),
 		);
@@ -225,6 +256,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 				'BEAM_PRECISION_LOSS',
 			);
 		}
+		if (direct) await verifyBeamAccess(access);
 		if (!(await orders.save(order, null))) {
 			const existing = await load(order.orderId);
 			ensure(
@@ -244,7 +276,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 				...(profile === 'greenfield' && { paymentMethods: [...routes.keys()] }),
 				paymentTolerance: 0,
 				redirectAutomatically: false,
-				...(profile !== 'greenfield' && { speedPolicy: 'MediumSpeed' }),
+				...(!direct && profile !== 'greenfield' && { speedPolicy: 'MediumSpeed' }),
 			},
 		};
 		let data: unknown;
@@ -282,9 +314,21 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 		throw new Error('coin-moebius/btcpayserver: ORDER_CHANGED');
 	}
 
-	async function recheck(orderId: string, invoiceId: string) {
+	async function recheck(
+		orderId: string,
+		invoiceId: string,
+		verified?: { [signedNotice]: Record<string, unknown> },
+	) {
+		const notice = verified?.[signedNotice];
 		const order = await boundOrder(orderId, invoiceId);
-		const { state, amount, currency } = await view(order);
+		const beamNotice =
+			direct &&
+			notice?.type === 'InvoiceSettled' &&
+			notice.status === 'Settled' &&
+			notice.metadata === undefined &&
+			notice.currency === order.currency &&
+			notice.amount === Number(order.amount);
+		const { state, amount, currency } = await view(order, undefined, beamNotice);
 		const quote: BTCPayInstructions | undefined = order.quote;
 		if (state === 'settled') {
 			const latest = await boundOrder(orderId, invoiceId);

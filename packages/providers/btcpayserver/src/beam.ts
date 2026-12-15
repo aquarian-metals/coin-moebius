@@ -1,6 +1,8 @@
-import { units } from './contract.js';
+import { record, units } from './contract.js';
 import { beamTime, type BTCPayOrder } from './invoice.js';
 import { list } from './transport.js';
+
+export const signedNotice = Symbol('signedNotice');
 
 function amount(value: unknown) {
 	return units(typeof value === 'number' ? String(value) : value, 8);
@@ -10,7 +12,7 @@ export async function beamSettlement(
 	order: BTCPayOrder,
 	invoice: Record<string, unknown>,
 	methods: Record<string, unknown>[],
-	readWallet: () => Promise<unknown>,
+	readWallet: (() => Promise<unknown>) | undefined,
 ): Promise<'review' | 'checking' | 'settled'> {
 	const quote = order.quote;
 	const method = methods[0];
@@ -56,6 +58,23 @@ export async function beamSettlement(
 	const created = beamTime(invoice.createdTime);
 	const received = beamTime(entry.receivedTime);
 	if (!(created > 0 && created <= received && received < quote.expiresAt)) return 'review';
+	if (!readWallet) {
+		const checkout = record(invoice.checkout);
+		if (
+			typeof checkout.speedPolicy !== 'string' ||
+			!['HighSpeed', 'MediumSpeed', 'LowMediumSpeed', 'LowSpeed'].includes(checkout.speedPolicy) ||
+			checkout.paymentTolerance !== 0 ||
+			typeof entry.status !== 'string' ||
+			!['Pending', 'InProgress', 'Registering', 'Completed'].includes(entry.status) ||
+			payments[0]?.status !== entry.status ||
+			!Number.isSafeInteger(entry.confirmations) ||
+			typeof entry.confirmations !== 'number' ||
+			entry.confirmations < 0 ||
+			payments[0]?.confirmations !== entry.confirmations
+		)
+			return 'review';
+		return order.beamTransaction && order.beamTransaction !== entry.txId ? 'review' : 'settled';
+	}
 	const rows = list(await readWallet(), 200).filter(
 		(row) => row.txId === entry.txId || row.receiver === quote.destination,
 	);

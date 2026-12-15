@@ -50,6 +50,7 @@ export interface BTCPayOrder extends BTCPayTerms {
 	scope: string;
 	revision: number;
 	createRefused?: boolean;
+	beamTransaction?: string;
 	invoiceId?: string;
 	expiresAt?: number;
 	quote?: BTCPayInstructions;
@@ -74,6 +75,7 @@ export function checkInvoice(
 	profile: BTCPayProfile,
 	storeId: string,
 	origin: string,
+	directBeam = false,
 ) {
 	const invoice = record(input);
 	const id = identifier(invoice.id);
@@ -92,7 +94,7 @@ export function checkInvoice(
 		beam ? invoice.orderId === order.orderId : invoice.type === 'Standard',
 		'WRONG_INVOICE_TYPE',
 	);
-	if (invoice.checkoutLink !== undefined) {
+	if (!directBeam && invoice.checkoutLink !== undefined) {
 		ensure(
 			typeof invoice.checkoutLink === 'string' &&
 				invoice.checkoutLink.startsWith(origin + '/') &&
