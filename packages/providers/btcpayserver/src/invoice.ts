@@ -62,6 +62,12 @@ export interface BTCPayOrders {
 	save(order: BTCPayOrder, expectedRevision: number | null): Promise<boolean>;
 }
 
+export function beamTime(timestamp: string) {
+	return Date.parse(
+		/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?$/.test(timestamp) ? timestamp + 'Z' : timestamp,
+	);
+}
+
 export function checkInvoice(
 	input: unknown,
 	order: BTCPayOrder,
@@ -96,7 +102,7 @@ export function checkInvoice(
 	}
 	const expiresAt =
 		beam && typeof invoice.expirationTime === 'string'
-			? Date.parse(invoice.expirationTime)
+			? beamTime(invoice.expirationTime)
 			: typeof invoice.expirationTime === 'number'
 				? invoice.expirationTime * 1000
 				: NaN;
