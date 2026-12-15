@@ -211,6 +211,23 @@ function matchesDestination(quote: BTCPayInstructions, value: unknown) {
 	);
 }
 
+function matchesPaymentDestination(
+	quote: BTCPayInstructions,
+	method: InvoiceMethod,
+	partial: boolean,
+) {
+	if (matchesDestination(quote, method.raw.destination)) return true;
+	return (
+		!partial &&
+		quote.methodId === 'XMR-CHAIN' &&
+		quote.currency === 'XMR' &&
+		typeof method.raw.destination === 'string' &&
+		/^[1-9A-HJ-NP-Za-km-z]{95}$/.test(method.raw.destination) &&
+		method.payments.length === 1 &&
+		method.payments[0]?.destination === quote.destination
+	);
+}
+
 function matchingPayments(
 	quote: BTCPayInstructions,
 	method: InvoiceMethod,
@@ -225,7 +242,7 @@ function matchingPayments(
 		!method.activated ||
 		method.currency !== quote.currency ||
 		method.methodId !== quote.methodId ||
-		!matchesDestination(quote, raw.destination) ||
+		!matchesPaymentDestination(quote, method, partial) ||
 		units(raw.amount, scale) !== expected ||
 		(partial ? received <= 0n || received >= expected : received !== expected) ||
 		units(raw.totalPaid, scale) !== received ||
