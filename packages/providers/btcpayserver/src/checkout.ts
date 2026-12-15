@@ -1,3 +1,4 @@
+import { beamSettlement } from './beam.js';
 import type { BTCPayCheckout, BTCPayInstructions } from './contract.js';
 import {
 	currencyCode,
@@ -25,6 +26,7 @@ export interface BTCPayServerConfig extends BTCPayConnection {
 	routes: BTCPayRoute[];
 	profile?: BTCPayProfile;
 	isolatedBeamStore?: boolean;
+	verifyBeamReceipts?: boolean;
 }
 
 export type BTCPayServer = ReturnType<typeof createBTCPayServer>;
@@ -44,7 +46,10 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	const { origin, scope: connectionScope, request } = transport(config);
 	const { orders, storeId, profile = 'greenfield' } = config;
 	ensure(profile === 'greenfield' || profile === 'pirate' || profile === 'beam', 'INVALID_PROFILE');
-	const scope = JSON.stringify([connectionScope, profile]);
+	const verifyBeam = profile === 'beam' && config.verifyBeamReceipts === true;
+	const scope = JSON.stringify(
+		verifyBeam ? [connectionScope, profile, 'verify-receipts'] : [connectionScope, profile],
+	);
 	const beam = profile === 'beam';
 	ensure(
 		!beam || (config.mode === 'test' && config.isolatedBeamStore === true),
@@ -103,13 +108,24 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 			modern ? invoice.paymentMethods : await request(path + '/payment-methods'),
 			profile,
 		);
-		const state = await paymentState(
-			order,
-			invoice,
-			methods,
-			profile,
-			order.quote && routes.get(order.quote.methodId),
-		);
+		const state =
+			verifyBeam && invoice.status === 'Settled'
+				? await beamSettlement(
+						order,
+						invoice,
+						methods.map((m) => m.raw),
+						() =>
+							request(
+								'/api/v1/stores/' + storeId + '/payment-methods/BEAM/wallet/transactions?count=200',
+							),
+					)
+				: await paymentState(
+						order,
+						invoice,
+						methods,
+						profile,
+						order.quote && routes.get(order.quote.methodId),
+					);
 		return { invoice, methods, state };
 	}
 
@@ -274,6 +290,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	}
 
 	return {
+		verifyBeam,
 		create,
 		recover,
 		holdForReview,

@@ -426,3 +426,99 @@ describe('Store-enabled Greenfield token routes', () => {
 		);
 	});
 });
+
+describe('isolated Beam wallet receipts', () => {
+	async function receipt(patch: Sample = {}, invoicePatch: Sample = {}) {
+		const { config, invoice, methods, fetcher } = beamServer();
+		const txId = 'ab'.repeat(16);
+		const row = {
+			txId,
+			status: 3,
+			statusString: 'received',
+			height: 9,
+			assetId: 0,
+			receiver: beamAddress,
+			amount: 1.25,
+			confirmations: 10,
+			kernel: 'cd'.repeat(32),
+			createTime: issued,
+			...patch,
+		};
+		const server = createBTCPayServer({
+			...config,
+			verifyBeamReceipts: true,
+			fetcher: async (url, init) =>
+				typeof url === 'string' && url.endsWith('/BEAM/wallet/transactions?count=200')
+					? Response.json([row])
+					: fetcher(url, init),
+		});
+		await server.create(beamTerms);
+		await server.selectMethod(orderId, orderToken, 'BEAM');
+		const payments = [
+			{
+				txId,
+				value: 1.25,
+				status: 'Registering',
+				confirmations: 0,
+				receivedTime: new Date(issued * 1000).toISOString(),
+			},
+		];
+		Object.assign(methods[0], { payments, totalPaid: '1.25', amountPaid: '1.25' });
+		Object.assign(invoice, {
+			payments,
+			amountDue: '0',
+			status: 'Settled',
+			amountPaid: '1.25',
+			createdTime: new Date(issued * 1000).toISOString().slice(0, -1),
+			...invoicePatch,
+		});
+		return { server, row };
+	}
+	it('checks the receiving wallet before accepting a signed settlement, including a replay', async () => {
+		const { server, row } = await receipt({ confirmations: 9 });
+		expect((await server.status(orderId, orderToken)).state).toBe('checking');
+		row.confirmations = 10;
+		const webhookSecret = 'local_secret';
+		const verifier = createBTCPayServerVerifier({ server, webhookSecret, webhookId: 'local' });
+		for (const amount of [2, 1.25, 1.25]) {
+			const body = JSON.stringify({
+				type: 'InvoiceSettled',
+				orderId,
+				storeId,
+				invoiceId,
+				amount,
+				currency: 'BEAM',
+				status: 'Settled',
+			});
+			const sig = 'sha256=' + createHmac('sha256', webhookSecret).update(body).digest('hex');
+			expect((await verifier.verify(body, { 'BTCPay-Sig': sig }))?.status).toBe(
+				amount === 2 ? 'pending' : 'success',
+			);
+		}
+	});
+	it.each([
+		{ assetId: 2 },
+		{ confirmations: -1 },
+		{ amount: 2 },
+		{ receiver: 'other' },
+		{ statusString: 'sent' },
+		{ status: 0 },
+		{ height: 0 },
+		{ kernel: '00'.repeat(32) },
+		{ createTime: issued - 1 },
+		{ txId: 'cd'.repeat(16) },
+	])('holds conflicting transaction %j', async (patch) => {
+		const { server } = await receipt(patch);
+		expect((await server.status(orderId, orderToken)).state).toBe('review');
+	});
+	it.each([
+		{ amountDue: '1' },
+		{ amountPaid: '2' },
+		{ payments: [] },
+		{ createdTime: 'invalid' },
+		{ checkoutAddress: 'other' },
+	])('holds a conflicting invoice %j', async (patch) => {
+		const { server } = await receipt({}, patch);
+		expect((await server.status(orderId, orderToken)).state).toBe('review');
+	});
+});

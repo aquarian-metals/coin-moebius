@@ -79,7 +79,15 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 				? deliveryId
 				: identifier(event.originalDeliveryId ?? deliveryId);
 			const { state, amount, currency, quote } = await server.recheck(orderId, invoiceId);
-			const status = beam
+			const holdBeam =
+				beam &&
+				(!server.verifyBeam ||
+					state !== 'settled' ||
+					event.type !== 'InvoiceSettled' ||
+					event.status !== 'Settled' ||
+					event.currency !== currency ||
+					event.amount !== Number(amount));
+			const status = holdBeam
 				? 'pending'
 				: state === 'settled'
 					? 'success'
@@ -100,7 +108,7 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 					deliveryId,
 					originalDeliveryId,
 					exactAmount: amount,
-					state: beam ? 'review' : state,
+					state: holdBeam ? 'review' : state,
 					...(quote && {
 						methodId: quote.methodId,
 						payCurrency: quote.currency,
