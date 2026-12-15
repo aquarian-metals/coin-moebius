@@ -39,8 +39,12 @@ function originFor(config: BTCPayConnection) {
 	return url.origin;
 }
 
-async function readJson(response: Response): Promise<unknown> {
-	ensure(response.ok && !response.redirected, 'UPSTREAM_REFUSED');
+async function readJson(response: Response, expectedStatus?: number): Promise<unknown> {
+	ensure(
+		(expectedStatus === undefined ? response.ok : response.status === expectedStatus) &&
+			!response.redirected,
+		'UPSTREAM_REFUSED',
+	);
 	if (!response.body) return undefined;
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -83,6 +87,7 @@ export function transport(config: BTCPayConnection) {
 		path: string,
 		body?: unknown,
 		method = body === undefined ? 'GET' : 'POST',
+		requireSessionDenial = false,
 	): Promise<unknown> {
 		const url = new URL(path, origin);
 		ensure(url.origin === origin && url.pathname.startsWith('/') && !url.hash, 'INVALID_PATH');
@@ -103,6 +108,12 @@ export function transport(config: BTCPayConnection) {
 				signal: controller.signal,
 			});
 			ensure(!response.url || response.url === url.href, 'WRONG_ORIGIN');
+			if (requireSessionDenial) {
+				ensure(response.status === 403 && !response.redirected, 'SESSION_REQUIRED');
+				const refusal = record(await readJson(response, 403));
+				ensure(refusal.detail === 'User session required', 'SESSION_REQUIRED');
+				return;
+			}
 			if (body !== undefined && response.status >= 400 && response.status < 500)
 				throw new InvoiceRefused();
 			return await readJson(response);

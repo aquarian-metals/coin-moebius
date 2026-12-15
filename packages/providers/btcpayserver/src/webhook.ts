@@ -1,3 +1,4 @@
+import { signedNotice } from './beam.js';
 import {
 	bytesToHex,
 	hmacSign,
@@ -84,10 +85,13 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 			const originalDeliveryId = beam
 				? deliveryId
 				: identifier(event.originalDeliveryId ?? deliveryId);
-			const { state, amount, currency, quote } = await server.recheck(orderId, invoiceId);
+			const { state, amount, currency, quote } = await server.recheck(orderId, invoiceId, {
+				[signedNotice]: event,
+			});
 			const holdBeam =
 				beam &&
 				(!server.verifyBeam ||
+					(server.verifyBeamInvoices && event.metadata !== undefined) ||
 					state !== 'settled' ||
 					event.type !== 'InvoiceSettled' ||
 					event.status !== 'Settled' ||

@@ -1,3 +1,4 @@
+export { verifyBeamAccess } from './beam-access.js';
 export { decodeZanoDestination } from './contract.js';
 export { createGrinExchange, type GrinExchangeOptions } from './grin.js';
 export { createBTCPayServer, type BTCPayServerConfig, type BTCPayServer } from './checkout.js';
