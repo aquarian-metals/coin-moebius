@@ -6,6 +6,7 @@ const verifiers = [
 	['authorizenet', 'createAuthorizenetVerifier', 'signatureKey'],
 	['bitcoin', 'createBitcoinVerifier', 'hmacSecret'],
 	['bitcoin-cash', 'createBitcoinCashVerifier', 'hmacSecret'],
+	['btcpayserver', 'createBTCPayServerVerifier', 'webhookSecret'],
 	['coinbase-business', 'createCoinbaseBusinessVerifier', 'webhookSecret'],
 	['cryptomus', 'createCryptomusVerifier', 'paymentApiKey'],
 	['dodopayments', 'createDodoPaymentsVerifier', 'webhookSecret'],

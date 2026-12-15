@@ -6,6 +6,7 @@
 		"packages/server",
 		"packages/providers/stripe",
 		"packages/providers/cryptomus",
+		"packages/providers/btcpayserver",
 		"packages/providers/manual"
 	],
 	"entryPointStrategy": "packages",

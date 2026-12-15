@@ -51,4 +51,17 @@ describe('@aquarian-metals/coin-moebius re-export smoke test', () => {
 		expect(typeof manager.onError).toBe('function');
 		expect(typeof manager.subscribeToStatus).toBe('function');
 	});
+
+	it('keeps the BTCPay Server browser and verifier exports separate', async () => {
+		const client = await import('@aquarian-metals/coin-moebius/btcpayserver');
+		const server = await import('@aquarian-metals/coin-moebius/btcpayserver/server');
+		const provider = await import('@aquarian-metals/coin-moebius-btcpayserver');
+		const verification = await import('@aquarian-metals/coin-moebius-btcpayserver/server');
+
+		expect(client.createBTCPayServerProvider).toBeTypeOf('function');
+		expect(client.createBTCPayServerProvider).toBe(provider.createBTCPayServerProvider);
+		expect(server.createBTCPayServerVerifier).toBeTypeOf('function');
+		expect(server.createBTCPayServerVerifier).toBe(verification.createBTCPayServerVerifier);
+		expect(client).not.toHaveProperty('createBTCPayServerVerifier');
+	});
 });
