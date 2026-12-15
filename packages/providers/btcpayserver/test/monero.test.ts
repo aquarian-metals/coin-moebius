@@ -1,33 +1,16 @@
 import { expect, it } from 'vitest';
-import { invoiceMethods, paymentState, type BTCPayRoute } from '../src/invoice.js';
-
+import { createBTCPayServer, type BTCPayOrder } from '../src/server.js';
+const now = Math.floor(Date.now() / 1000);
 const destination = '8' + 'a'.repeat(94);
 const rotated = '8' + 'b'.repeat(94);
-const quote = {
-	methodId: 'XMR-CHAIN',
-	network: 'mainnet',
-	currency: 'XMR',
-	destination,
-	amount: '0.1618',
-	expiresAt: 1900000000000,
-};
-const order = {
-	orderId: 'order',
-	orderToken: 'token',
-	invoiceId: 'invoice',
-	amount: '24',
-	currency: 'USD',
-	quote,
-	expiresAt: quote.expiresAt,
-	revision: 1,
-	scope: 'store',
-};
+const quote = { methodId: 'XMR-CHAIN', currency: 'XMR', network: 'mainnet', amount: '0.1618' };
+const terms = { orderId: 'order', orderToken: 'token', amount: '24', currency: 'USD' };
 const paid = {
 	destination,
 	status: 'Settled',
 	value: quote.amount,
 	id: 'a'.repeat(64) + '#0#1',
-	receivedDate: 1800000000,
+	receivedDate: now,
 };
 const raw = {
 	activated: true,
@@ -40,23 +23,68 @@ const raw = {
 	destination: rotated,
 	payments: [paid],
 };
-const invoice = { status: 'Settled', additionalStatus: 'None', paidAmount: '24' };
-function observe(changes: Record<string, unknown>, verified = true) {
-	const route: BTCPayRoute = {
-		methodId: quote.methodId,
-		currency: quote.currency,
-		network: quote.network,
-		scale: 12,
-		checkQuote: ({ destination, method }) =>
-			verified && destination === quote.destination && method.destination === rotated,
-	};
-	return paymentState(
-		order,
-		invoice,
-		invoiceMethods([{ ...raw, ...changes }], 'greenfield'),
-		'greenfield',
-		route,
-	);
+async function observe(changes: Record<string, unknown>, verified = true) {
+	let saved: BTCPayOrder | null = null;
+	let settled = false;
+	const server = createBTCPayServer({
+		serverUrl: 'https://store.example.test',
+		storeId: 'store',
+		apiKey: 'test-only',
+		mode: 'test',
+		generation: 'one',
+		connectionId: 'one',
+		orders: {
+			load: async () => saved,
+			save: async (next) => {
+				saved = structuredClone(next);
+				return true;
+			},
+		},
+		routes: [
+			{
+				methodId: quote.methodId,
+				currency: quote.currency,
+				network: quote.network,
+				scale: 12,
+				checkQuote: ({ destination: original, method }) =>
+					original === destination && (!settled || (verified && method.destination === rotated)),
+			},
+		],
+		fetcher: async (url) => {
+			const invoice = {
+				id: 'invoice',
+				storeId: 'store',
+				type: 'Standard',
+				currency: 'USD',
+				amount: '24',
+				metadata: { orderId: terms.orderId },
+				expirationTime: now + 900,
+				additionalStatus: 'None',
+				status: settled ? 'Settled' : 'New',
+				paidAmount: settled ? '24' : '0',
+				paymentMethods: [
+					settled
+						? { ...raw, ...changes }
+						: {
+								...raw,
+								destination,
+								due: quote.amount,
+								totalPaid: '0',
+								paymentMethodPaid: '0',
+								payments: [],
+							},
+				],
+			};
+			return Response.json(
+				typeof url === 'string' && url.includes('?orderId=') ? [invoice] : invoice,
+			);
+		},
+	});
+	await server.create(terms);
+	const selected = await server.selectMethod(terms.orderId, terms.orderToken, quote.methodId);
+	expect(selected.state).toBe('instructions');
+	settled = true;
+	return (await server.status(terms.orderId, terms.orderToken)).state;
 }
 it('accepts a new Monero prompt only when the verified receipt pays the original subaddress', async () => {
 	expect(await observe({})).toBe('settled');
