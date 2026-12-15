@@ -4,8 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
-Every public package in this repo moves in lockstep on one version number, so a
-caret range like `^4.2.0` rolls the whole family forward together.
+Each package has its own version. Only packages that change get a new release.
+
+## Coin Moebius 4.8.0 and BTCPay Server 1.0.0 — 2026-12-14
+
+### BTCPay Server checkout
+
+- Sellers can connect their own BTCPay Server. Buyers choose a payment method and see the exact amount and payment instructions in the seller’s checkout.
+- The server checks signed payment updates against the store and invoice. A repeated update points to the same order so the seller can avoid sending a second copy.
+- Install `@aquarian-metals/coin-moebius-btcpayserver` to use the new provider. The main SDK also exposes it through `./btcpayserver` and `./btcpayserver/server`. Available payment methods depend on the seller’s store, plugins and checkout configuration.
 
 ## [4.7.0] — 2026-12-14
 

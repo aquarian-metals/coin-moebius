@@ -43,6 +43,11 @@ module.exports = [
 		limit: '3 KB',
 	},
 	{
+		name: 'coin-moebius-btcpayserver (client)',
+		path: 'packages/providers/btcpayserver/dist/index.js',
+		limit: '6 KB',
+	},
+	{
 		name: 'coin-moebius-dodopayments (client)',
 		path: 'packages/providers/dodopayments/dist/index.js',
 		limit: '3 KB',

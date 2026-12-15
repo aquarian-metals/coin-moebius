@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import Stripe from 'stripe';
+import { Window } from 'happy-dom';
 import { handleStripeCheckout } from '../dev-api/checkout-stripe.js';
 import { handleCryptomusCheckout } from '../dev-api/checkout-cryptomus.js';
 import { handlePaymentWebhook } from '../dev-api/payment-webhook.js';
@@ -287,7 +288,6 @@ describe('merchant checkout return through the built UI', () => {
 		['paid', 'Download your guide'],
 		['failed', 'Payment did not complete.'],
 	])('shows the server result after delayed %s settlement', async (outcome, expected) => {
-		const { Window } = await import('happy-dom');
 		const { runInContext } = await import('node:vm');
 		const { readFileSync, readdirSync } = await import('node:fs');
 		const dist = new URL('../dist/', import.meta.url);
