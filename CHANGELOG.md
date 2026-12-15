@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each package has its own version. Only packages that change get a new release.
 
+## BTCPay Server 1.1.0 — 2026-12-15
+
+- **Easier BEAM payments.** Connect BeamPay directly, keep control of your wallet and choose when payments are confirmed.
+- **More reliable Pirate Chain payments.** Customers can receive their purchases automatically even when a payment notification is missing the order ID.
+
 ## Coin Moebius 4.8.0 and BTCPay Server 1.0.0 — 2026-12-14
 
 ### BTCPay Server checkout

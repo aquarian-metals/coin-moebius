@@ -1,6 +1,6 @@
 {
 	"name": "@aquarian-metals/coin-moebius-btcpayserver",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "BTCPay Server provider for Coin Moebius. Buyers choose an invoice payment method in your checkout. The server creates invoices and verifies payment updates.",
 	"keywords": [
 		"payments",
