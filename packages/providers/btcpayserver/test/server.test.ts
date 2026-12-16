@@ -1,9 +1,10 @@
 import { createHmac } from 'node:crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
 	createBTCPayServer,
 	createBTCPayServerVerifier,
 	type BTCPayOrder,
+	type BTCPayRoute,
 	type BTCPayServerConfig,
 } from '../src/server.js';
 
@@ -20,14 +21,10 @@ const webhookSecret = 'test-only-signature-key';
 const base = 'https://payments.example.test';
 const invoices = base + '/api/v1/stores/store1/invoices';
 const paymentId = 'invoice123';
-const address = 'bcrt1qexample00000000';
-const route = {
-	methodId: 'BTC-CHAIN',
-	currency: 'BTC',
-	scale: 8,
-	network: 'regtest',
-	checkQuote: ({ destination }: { destination: string }) => destination === address,
-};
+const payUrl = base + '/i/' + paymentId;
+const scope = JSON.stringify([base, storeId, 'one', 'v1', 'test']);
+const btcRoute: BTCPayRoute = { methodId: 'BTC-CHAIN', network: 'regtest' };
+const ltcRoute: BTCPayRoute = { methodId: 'LTC-CHAIN', network: 'regtest' };
 const event = {
 	webhookId,
 	storeId,
@@ -39,40 +36,47 @@ const event = {
 	metadata: { orderId: terms.orderId },
 };
 
-function sign(body: string) {
+function sign(body: string | Uint8Array) {
 	return {
 		'BTCPay-Sig': 'sha256=' + createHmac('sha256', webhookSecret).update(body).digest('hex'),
 	};
 }
 
-function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
-	const bitcoin = {
-		paymentMethodId: 'BTC-CHAIN',
-		currency: 'BTC',
-		amount: '0.00040000',
-		due: '0.00040000',
-		paymentMethodPaid: '0',
+function method(paymentMethodId: string, currency: unknown, amount: string) {
+	return {
+		paymentMethodId,
+		currency,
+		amount,
+		due: amount,
+		paymentMethodPaid: '0' as string | undefined,
 		totalPaid: '0',
 		activated: true,
-		destination: address,
+		destination: 'private-destination',
 		additionalData: { unexpected: 'private-plugin-field' },
 		payments: [] as Record<string, unknown>[],
 	};
-	const unknown = { ...bitcoin, paymentMethodId: 'PLUGIN-X', currency: 'EXAMPLE' };
+}
+
+function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
+	const bitcoin = method('BTC-CHAIN', 'BTC', '0.00040000');
+	const litecoin = method('LTC-CHAIN', 'LTC', '0.30000000');
+	const unknown = method('PLUGIN-X', 'EXAMPLE', '1');
 	const invoice = {
 		id: paymentId,
 		storeId,
 		type: 'Standard',
 		amount: '24',
-		paidAmount: '0',
+		paidAmount: '0' as string | undefined,
 		currency: 'USD',
-		checkoutLink: base + '/i/' + paymentId,
+		checkoutLink: payUrl as unknown,
 		status: 'New',
 		additionalStatus: 'None',
+		archived: undefined as boolean | undefined,
 		metadata: { orderId: terms.orderId },
-		expirationTime: now + 900,
-		paymentMethods: [bitcoin, unknown],
+		expirationTime: (now + 900) as unknown,
+		paymentMethods: [bitcoin, litecoin, unknown] as unknown,
 	};
+	const all = [bitcoin, litecoin, unknown];
 	let saved: BTCPayOrder | null = null;
 	const orders = {
 		load: vi.fn(async () => structuredClone(saved)),
@@ -84,7 +88,8 @@ function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
 	};
 	const fetcher = vi.fn(async (url: RequestInfo | URL, opts?: RequestInit) => {
 		if (typeof url === 'string' && url.endsWith('/activate')) {
-			bitcoin.activated = true;
+			const id = /payment-methods\/(.+)\/activate$/.exec(url)?.[1];
+			for (const entry of all) if (entry.paymentMethodId === id) entry.activated = true;
 			return new Response(null);
 		}
 		if (typeof url === 'string' && url.includes('?orderId=')) return Response.json([invoice]);
@@ -101,7 +106,7 @@ function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
 		apiKey: 'private-test-key',
 		storeId,
 		fetcher,
-		routes: [route],
+		routes: [btcRoute, ltcRoute],
 		orders,
 		...overrides,
 	};
@@ -111,27 +116,23 @@ function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
 		const body = JSON.stringify({ ...event, ...patch });
 		return verifier.verify(body, sign(body));
 	};
-	const select = () => server.selectMethod(terms.orderId, terms.orderToken, route.methodId);
+	const select = (methodId = 'BTC-CHAIN') =>
+		server.selectMethod(terms.orderId, terms.orderToken, methodId);
 	const status = () => server.status(terms.orderId, terms.orderToken);
-	function settle() {
+	function settle(target = bitcoin) {
 		invoice.status = 'Settled';
 		invoice.paidAmount = '24.0';
-		bitcoin.paymentMethodPaid = bitcoin.amount;
-		bitcoin.totalPaid = bitcoin.amount;
-		bitcoin.due = '0';
-		bitcoin.payments = [
-			{
-				id: 'tx#0',
-				value: bitcoin.amount,
-				status: 'Settled',
-				receivedDate: now,
-				destination: address,
-			},
-		];
+		target.paymentMethodPaid = target.amount;
+		target.totalPaid = target.amount;
+		target.due = '0';
+		target.payments = [{ id: 'tx#' + target.paymentMethodId, value: target.amount }];
 	}
 	async function setup() {
 		await server.create(terms);
 		await select();
+	}
+	async function seed(patch: Partial<BTCPayOrder> = {}) {
+		await orders.save({ ...terms, scope, revision: 0, ...patch }, null);
 	}
 	return {
 		server,
@@ -141,83 +142,35 @@ function fixture(overrides: Partial<BTCPayServerConfig> = {}) {
 		fetcher,
 		invoice,
 		bitcoin,
+		litecoin,
 		unknown,
 		notify,
 		setup,
 		settle,
 		select,
 		status,
+		seed,
 	};
 }
 
-describe('BTCPay server checkout', () => {
-	it('matches a Sepolia ETH receipt by address bytes while rejecting other destinations', async () => {
-		const to = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
-		const eth = {
-			methodId: 'ETH-SEPOLIA',
-			network: 'testnet',
-			currency: 'ETH',
-			scale: 18,
-			checkQuote: () => true,
-		};
-		async function check(destination: string) {
-			const { server, bitcoin: method, settle, status } = fixture({ routes: [eth] });
-			Object.assign(method, {
-				paymentMethodId: eth.methodId,
-				currency: eth.currency,
-				destination: to,
-				amount: '0.05',
-				due: '0.05',
-			});
-			await server.create(terms);
-			await server.selectMethod(terms.orderId, terms.orderToken, eth.methodId);
-			settle();
-			method.payments[0].destination = destination;
-			return (await status()).state;
-		}
-		expect(await check(to.toLowerCase())).toBe('settled');
-		expect(await check('0xbeef000000000000000000000000000000000123')).toBe('review');
-	});
+type Fixture = ReturnType<typeof fixture>;
 
-	it('holds a previously settled invoice when the store reports processing again', async () => {
-		const { setup, settle, invoice, notify, orders } = fixture();
-		await setup();
-		settle();
-		expect((await notify())?.status).toBe('success');
-		invoice.status = 'Processing';
-		expect(await notify()).toMatchObject({ status: 'pending', metadata: { state: 'review' } });
-		expect(await orders.load()).toMatchObject({ observed: 'review' });
-		invoice.status = 'Settled';
-		expect((await notify())?.status).toBe('pending');
-	});
-	it.each([400, 401, 403, 422])('keeps a refused invoice (%i) out of recovery', async (status) => {
-		const { server, fetcher, config, orders } = fixture();
-		fetcher.mockResolvedValueOnce(new Response('sensitive details', { status }));
-		await expect(server.create(terms)).rejects.toThrow('CREATE_REFUSED');
-		const restored = createBTCPayServer(config);
-		await expect(restored.create(terms)).rejects.toThrow('CREATE_REFUSED');
-		await expect(restored.recover(terms.orderId)).rejects.toThrow('CREATE_REFUSED');
-		expect(await orders.load()).toMatchObject({ createRefused: true, observed: 'review' });
-		expect(fetcher).toHaveBeenCalledOnce();
-	});
-	it.each(['24.00000000000000001', '9007199254740993', '0.000000000123456789012345678901'])(
-		'rejects a lossy price %s before reserving an order',
-		async (amount) => {
-			const { server, orders, fetcher } = fixture();
-			await expect(server.create({ ...terms, amount })).rejects.toThrow('PRICE_PRECISION_LOSS');
-			expect(orders.save).not.toHaveBeenCalled();
-			expect(fetcher).not.toHaveBeenCalled();
-		},
-	);
-	it('creates an open invoice, lists configured methods and activates only the selected method', async () => {
-		const { server, bitcoin, fetcher, select, status } = fixture();
-		bitcoin.activated = false;
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+describe('BTCPay server checkout', () => {
+	it('creates one invoice for every route and lists the offered methods with the invoice currency', async () => {
+		const { server, fetcher, orders } = fixture();
 		const result = await server.create(terms);
 		expect(result).toEqual({
 			...terms,
 			version: 1,
 			state: 'choose',
-			methods: [{ methodId: 'BTC-CHAIN', currency: 'BTC', network: 'regtest' }],
+			methods: [
+				{ methodId: 'BTC-CHAIN', currency: 'BTC', network: 'regtest' },
+				{ methodId: 'LTC-CHAIN', currency: 'LTC', network: 'regtest' },
+			],
 		});
 		const [url, request] = fetcher.mock.calls[0];
 		expect(url).toBe(invoices);
@@ -232,31 +185,54 @@ describe('BTCPay server checkout', () => {
 			currency: 'USD',
 			metadata: { orderId: 'purchase' },
 			checkout: {
-				paymentMethods: ['BTC-CHAIN'],
+				paymentMethods: ['BTC-CHAIN', 'LTC-CHAIN'],
 				paymentTolerance: 0,
 				redirectAutomatically: false,
 			},
 		});
-		expect(await server.inventory(terms.orderId, terms.orderToken)).toEqual([
-			{ methodId: 'BTC-CHAIN', currency: 'BTC', activated: false, configured: true },
-			{ methodId: 'PLUGIN-X', currency: 'EXAMPLE', activated: true, configured: false },
-		]);
-		await expect(server.selectMethod(terms.orderId, terms.orderToken, 'PLUGIN-X')).rejects.toThrow(
-			'METHOD_NOT_OFFERED',
+		expect(await orders.load()).toMatchObject({
+			scope,
+			invoiceId: paymentId,
+			expiresAt: (now + 900) * 1000,
+			revision: 1,
+		});
+	});
+
+	it('keeps an asset id on a route and uses the currency of the invoice row', async () => {
+		const route = { methodId: 'USDC-PLUGIN', network: 'Solana', assetId: 'usdc_mint' };
+		const { server, invoice, litecoin } = fixture({ routes: [route] });
+		Object.assign(litecoin, { paymentMethodId: 'USDC-PLUGIN', currency: 'USDC' });
+		invoice.paymentMethods = [litecoin];
+		expect(await server.create(terms)).toMatchObject({
+			state: 'choose',
+			methods: [{ ...route, currency: 'USDC' }],
+		});
+	});
+
+	it('uses a canonical currency and leaves confirmation count to the store', async () => {
+		const { server, fetcher } = fixture();
+		expect((await server.create({ ...terms, currency: 'usd' })).currency).toBe('USD');
+		const body = fetcher.mock.calls[0][1]?.body;
+		expect(JSON.parse(typeof body === 'string' ? body : 'null').checkout).not.toHaveProperty(
+			'speedPolicy',
 		);
+	});
+
+	it('selecting a method activates it if needed and returns the pay link', async () => {
+		const { server, bitcoin, fetcher, select, status, orders } = fixture();
+		bitcoin.activated = false;
+		await server.create(terms);
 		const response = await select();
-		expect(response).toMatchObject({
-			state: 'instructions',
-			instructions: {
-				destination: address,
-				uri: 'bitcoin:' + address + '?amount=0.00040000',
-				amount: '0.00040000',
-				expiresAt: (now + 900) * 1000,
-			},
+		expect(response).toEqual({
+			...terms,
+			version: 1,
+			state: 'pay',
+			payment: { methodId: 'BTC-CHAIN', url: payUrl, expiresAt: (now + 900) * 1000 },
 		});
 		expect(JSON.stringify(response)).not.toMatch(
-			/private-plugin|private-test-key|checkoutLink|invoice123/,
+			/private-plugin|private-test-key|private-destination/,
 		);
+		expect(await orders.load()).toMatchObject({ methodId: 'BTC-CHAIN' });
 		expect(await status()).toEqual(response);
 		expect(
 			fetcher.mock.calls.filter(([path]) => typeof path === 'string' && path.endsWith('activate')),
@@ -267,14 +243,106 @@ describe('BTCPay server checkout', () => {
 			],
 		]);
 	});
-	it('uses a canonical catalog currency and leaves confirmation count to the store', async () => {
-		const { server, fetcher } = fixture();
-		expect((await server.create({ ...terms, currency: 'usd' })).currency).toBe('USD');
-		const body = fetcher.mock.calls[0][1]?.body;
-		expect(JSON.parse(typeof body === 'string' ? body : 'null').checkout).not.toHaveProperty(
-			'speedPolicy',
+
+	it('does not activate a method that is already active and saves the choice once', async () => {
+		const { setup, status, fetcher, orders } = fixture();
+		await setup();
+		const saves = orders.save.mock.calls.length;
+		await status();
+		await status();
+		expect(orders.save.mock.calls.length).toBe(saves);
+		expect(fetcher.mock.calls.some(([path]) => String(path as string).endsWith('activate'))).toBe(
+			false,
 		);
 	});
+
+	it('lets the buyer switch to another offered method before paying', async () => {
+		const { setup, select, status, litecoin, bitcoin, fetcher, orders } = fixture();
+		bitcoin.activated = false;
+		litecoin.activated = false;
+		await setup();
+		const switched = await select('LTC-CHAIN');
+		expect(switched).toMatchObject({
+			state: 'pay',
+			payment: { methodId: 'LTC-CHAIN', url: payUrl, expiresAt: (now + 900) * 1000 },
+		});
+		expect(await orders.load()).toMatchObject({ methodId: 'LTC-CHAIN' });
+		expect(await status()).toEqual(switched);
+		expect(await select('BTC-CHAIN')).toMatchObject({ payment: { methodId: 'BTC-CHAIN' } });
+		const activated = fetcher.mock.calls
+			.map(([path]) => String(path as string))
+			.filter((path) => path.endsWith('activate'));
+		expect(activated).toEqual([
+			invoices + '/' + paymentId + '/payment-methods/BTC-CHAIN/activate',
+			invoices + '/' + paymentId + '/payment-methods/LTC-CHAIN/activate',
+		]);
+	});
+
+	it('builds the pay link from the server origin whatever path the invoice link has', async () => {
+		const { setup, invoice, status } = fixture();
+		invoice.checkoutLink = base + '/somewhere/else?x=1';
+		await setup();
+		expect(await status()).toMatchObject({ payment: { url: payUrl } });
+		invoice.checkoutLink = undefined;
+		expect(await status()).toMatchObject({ payment: { url: payUrl } });
+	});
+
+	it('refuses methods that were not offered, are missing from the invoice or have no usable currency', async () => {
+		const { server, select, invoice, unknown, bitcoin, litecoin } = fixture({
+			routes: [
+				btcRoute,
+				ltcRoute,
+				{ methodId: 'NOCUR', network: 'x' },
+				{ methodId: 'ODD', network: 'x' },
+			],
+		});
+		const noCurrency = { ...unknown, paymentMethodId: 'NOCUR', currency: undefined };
+		const oddCurrency = { ...unknown, paymentMethodId: 'ODD', currency: 'not a code' };
+		invoice.paymentMethods = [bitcoin, noCurrency, oddCurrency, unknown];
+		expect(await server.create(terms)).toMatchObject({
+			state: 'choose',
+			methods: [{ methodId: 'BTC-CHAIN', currency: 'BTC', network: 'regtest' }],
+		});
+		for (const id of ['PLUGIN-X', 'NOCUR', 'ODD', 'LTC-CHAIN', 'UNKNOWN'])
+			await expect(select(id)).rejects.toThrow('METHOD_NOT_OFFERED');
+		await expect(select('BTC/CHAIN')).rejects.toThrow('INVALID_ID');
+		expect(litecoin.activated).toBe(true);
+		expect(await select('BTC-CHAIN')).toMatchObject({ state: 'pay' });
+	});
+
+	it('stops offering a chosen method that is no longer active', async () => {
+		const { setup, status, bitcoin } = fixture();
+		await setup();
+		bitcoin.activated = false;
+		await expect(status()).rejects.toThrow('UNAVAILABLE_METHOD');
+	});
+
+	it('does not offer any method when the store lists none of the routes', async () => {
+		const { invoice, unknown, server } = fixture();
+		invoice.paymentMethods = [unknown];
+		expect((await server.create(terms)).state).toBe('review');
+		invoice.paymentMethods = [unknown, unknown];
+		await expect(server.recover(terms.orderId)).rejects.toThrow('DUPLICATE_METHOD');
+		invoice.paymentMethods = [unknown, { ...unknown, paymentMethodId: 'plugin-x' }];
+		await expect(server.recover(terms.orderId)).rejects.toThrow('DUPLICATE_METHOD');
+		invoice.paymentMethods = 'text';
+		await expect(server.recover(terms.orderId)).rejects.toThrow('INVALID_LIST');
+	});
+
+	it.each([
+		[[btcRoute, btcRoute], 'INVALID_ROUTE'],
+		[[], 'INVALID_ROUTES'],
+		[
+			Array.from({ length: 101 }, (_, i) => ({ methodId: 'M' + i, network: 'x' })),
+			'INVALID_ROUTES',
+		],
+		[[{ methodId: 'BTC', network: '!bad' }], 'INVALID_NETWORK'],
+		[[{ methodId: 'BTC', network: 'x', assetId: 'bad asset' }], 'INVALID_ASSET'],
+		[[{ methodId: 'BAD ID', network: 'x' }], 'INVALID_ID'],
+	])('rejects the routes %j', (routes, code) => {
+		expect(() => fixture({ routes })).toThrow(code);
+	});
+
 	it('requires a buyer token distinct from the public order ID before saving or sending', async () => {
 		const { server, orders, fetcher } = fixture();
 		await expect(server.create({ ...terms, orderToken: terms.orderId })).rejects.toThrow(
@@ -284,62 +352,36 @@ describe('BTCPay server checkout', () => {
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 
-	it('retains an identical quote after a database changes key order and the API omits trailing zeroes', async () => {
-		const { setup, status, bitcoin, orders } = fixture();
-		await setup();
-		const saved = await orders.load();
-		if (!saved?.quote) throw Error('missing quote');
-		const quote = saved.quote;
-		saved.quote = Object.fromEntries(Object.entries(quote).reverse()) as typeof quote;
-		await orders.save(saved, saved.revision);
-		bitcoin.amount = bitcoin.due = '0.0004';
-		expect(await status()).toMatchObject({ state: 'instructions', instructions: quote });
+	it.each(['24.00000000000000001', '9007199254740993', '0.000000000123456789012345678901'])(
+		'rejects a lossy price %s before reserving an order',
+		async (amount) => {
+			const { server, orders, fetcher } = fixture();
+			await expect(server.create({ ...terms, amount })).rejects.toThrow('PRICE_PRECISION_LOSS');
+			expect(orders.save).not.toHaveBeenCalled();
+			expect(fetcher).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each(['0', '-1', '1e1', '0.', ' 1', 'NaN', '1.0000000000000000000000000000001'])(
+		'refuses nonpositive or malformed price %s before I/O',
+		async (amount) => {
+			const { server, fetcher } = fixture();
+			await expect(server.create({ ...terms, amount })).rejects.toThrow('INVALID_AMOUNT');
+			expect(fetcher).not.toHaveBeenCalled();
+		},
+	);
+
+	it.each([400, 401, 403, 422])('keeps a refused invoice (%i) out of recovery', async (status) => {
+		const { server, fetcher, config, orders } = fixture();
+		fetcher.mockResolvedValueOnce(new Response('sensitive details', { status }));
+		await expect(server.create(terms)).rejects.toThrow('CREATE_REFUSED');
+		const restored = createBTCPayServer(config);
+		await expect(restored.create(terms)).rejects.toThrow('CREATE_REFUSED');
+		await expect(restored.recover(terms.orderId)).rejects.toThrow('CREATE_REFUSED');
+		expect(await orders.load()).toMatchObject({ createRefused: true, observed: 'review' });
+		expect(fetcher).toHaveBeenCalledOnce();
 	});
 
-	it('waits after an in-time partial transfer and settles only after both parts match', async () => {
-		const { setup, status, settle, invoice, bitcoin } = fixture();
-		await setup();
-		invoice.additionalStatus = 'PaidPartial';
-		invoice.paidAmount = '12';
-		bitcoin.totalPaid = bitcoin.paymentMethodPaid = bitcoin.due = '0.0002';
-		const first = {
-			id: 'tx#1',
-			value: '0.0002',
-			receivedDate: now,
-			destination: address,
-			status: 'Settled',
-		};
-		bitcoin.payments = [first];
-		expect((await status()).state).toBe('checking');
-		settle();
-		invoice.additionalStatus = 'None';
-		bitcoin.payments = [first, { ...first, id: 'tx#2' }];
-		expect((await status()).state).toBe('settled');
-	});
-
-	it('holds a split payment if the store adds a fee after the original quote', async () => {
-		const { setup, invoice, bitcoin, status, settle } = fixture();
-		await setup();
-		invoice.additionalStatus = 'PaidPartial';
-		invoice.paidAmount = '12';
-		bitcoin.amount = '0.0005';
-		bitcoin.due = '0.0003';
-		bitcoin.totalPaid = bitcoin.paymentMethodPaid = '0.0002';
-		bitcoin.payments = [
-			{
-				id: 'first',
-				value: '0.0002',
-				receivedDate: now,
-				destination: address,
-				status: 'Processing',
-			},
-		];
-		expect((await status()).state).toBe('review');
-		invoice.additionalStatus = 'None';
-		bitcoin.amount = '0.0004';
-		settle();
-		expect((await status()).state).toBe('review');
-	});
 	it('recovers a lost creation response without issuing a second POST', async () => {
 		const { server, fetcher } = fixture();
 		fetcher.mockRejectedValueOnce(new Error('lost reply'));
@@ -348,7 +390,12 @@ describe('BTCPay server checkout', () => {
 		expect(fetcher.mock.calls[1][0]).toBe(invoices + '?orderId=purchase&includeArchived=true');
 		expect(fetcher.mock.calls.filter(([, o]) => o?.method === 'POST')).toHaveLength(1);
 		await expect(server.create({ ...terms, amount: '1' })).rejects.toThrow('ORDER_MISMATCH');
+		await expect(server.create({ ...terms, currency: 'EUR' })).rejects.toThrow('ORDER_MISMATCH');
+		await expect(server.create({ ...terms, orderToken: 'otherToken' })).rejects.toThrow(
+			'ORDER_MISMATCH',
+		);
 	});
+
 	it('permits one atomic claim across competing requests and connection versions', async () => {
 		const { server, fetcher, config, setup } = fixture();
 		await Promise.allSettled([setup(), server.create(terms), server.create(terms)]);
@@ -366,6 +413,7 @@ describe('BTCPay server checkout', () => {
 			await expect(other.recheck(terms.orderId, paymentId)).rejects.toThrow('ORDER_MISMATCH');
 		}
 	});
+
 	it('does not retry a missing or ambiguous invoice or disclose upstream failures', async () => {
 		const { server, fetcher, invoice } = fixture();
 		fetcher
@@ -378,19 +426,73 @@ describe('BTCPay server checkout', () => {
 		await expect(server.create(terms)).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
 		expect(fetcher.mock.calls.filter(([, o]) => o?.method === 'POST')).toHaveLength(1);
 	});
+
+	it('finds the invoice of an order saved before its invoice was bound', async () => {
+		const { server, seed, orders, status, fetcher } = fixture();
+		await seed();
+		await expect(status()).rejects.toThrow('CREATE_UNRESOLVED');
+		expect((await server.recover(terms.orderId)).state).toBe('choose');
+		expect(await orders.load()).toMatchObject({ invoiceId: paymentId });
+		expect(fetcher.mock.calls[0][0]).toBe(invoices + '?orderId=purchase&includeArchived=true');
+	});
+
+	it('shows review for an order held before any invoice exists', async () => {
+		const { seed, status, fetcher, server } = fixture();
+		await seed({ observed: 'review' });
+		expect(await status()).toEqual({ ...terms, version: 1, state: 'review' });
+		expect((await server.recover(terms.orderId)).state).toBe('review');
+		expect(fetcher).not.toHaveBeenCalled();
+	});
+
+	it('reports a lost race when the order changes during a save', async () => {
+		const { setup, orders, select } = fixture();
+		await setup();
+		orders.save.mockResolvedValueOnce(false);
+		await expect(select('LTC-CHAIN')).rejects.toThrow('ORDER_CHANGED');
+	});
+
 	it.each([
 		{ amount: '24.00000000000000001' },
+		{ amount: '25' },
 		{ type: 'TopUp' },
 		{ storeId: 'wrong' },
 		{ metadata: { orderId: 'other' } },
 		{ currency: 'EUR' },
-		{ checkoutLink: 'https://other.example.test/i/invoice123' },
+		{ id: 'bad id' },
 		{ expirationTime: 'tomorrow' },
+		{ expirationTime: 0 },
 	])('refuses mismatched creation response %j', async (patch) => {
 		const { invoice, server } = fixture();
 		Object.assign(invoice, patch);
 		await expect(server.create(terms)).rejects.toThrow();
 	});
+
+	it.each([
+		'https://other.example.test/i/invoice123',
+		'https://payments.example.test.evil.test/i/invoice123',
+		'http://payments.example.test/i/invoice123',
+		'https://payments.example.test@evil.test/i/invoice123',
+		42,
+	])('refuses an invoice whose checkoutLink is %s', async (checkoutLink) => {
+		const { invoice, server, orders } = fixture();
+		invoice.checkoutLink = checkoutLink;
+		await expect(server.create(terms)).rejects.toThrow('WRONG_CHECKOUT_ORIGIN');
+		expect((await orders.load())?.invoiceId).toBeUndefined();
+	});
+
+	it('refuses a later read whose invoice, price or expiry changed', async () => {
+		const { setup, status, invoice } = fixture();
+		await setup();
+		invoice.expirationTime = now + 901;
+		await expect(status()).rejects.toThrow('INVALID_EXPIRY');
+		invoice.expirationTime = now + 900;
+		invoice.amount = '25';
+		await expect(status()).rejects.toThrow('INVOICE_MISMATCH');
+		invoice.amount = '24';
+		invoice.id = 'changed';
+		await expect(status()).rejects.toThrow('INVOICE_MISMATCH');
+	});
+
 	it.each([
 		'https://localhost',
 		'http://payments.example.test',
@@ -405,14 +507,24 @@ describe('BTCPay server checkout', () => {
 	])('rejects unapproved origin %s', (serverUrl) => {
 		expect(() => fixture({ serverUrl })).toThrow('INVALID_ORIGIN');
 	});
-	it('limits loopback transport to local test mode', () => {
+
+	it('limits loopback transport to local test mode and accepts a trailing slash', () => {
 		expect(() => fixture({ serverUrl: 'http://127.0.0.1:43128', mode: 'live' })).toThrow();
 		expect(() => fixture({ serverUrl: 'http://127.0.0.1:43128' })).not.toThrow();
+		expect(() => fixture({ serverUrl: base + '/' })).not.toThrow();
 	});
+
+	it('rejects a malformed api key and an unknown mode', () => {
+		expect(() => fixture({ apiKey: 'has space' })).toThrow('INVALID_API_KEY');
+		expect(() => fixture({ apiKey: '' })).toThrow('INVALID_API_KEY');
+		expect(() => fixture({ mode: 'staging' as 'test' })).toThrow('INVALID_MODE');
+	});
+
 	it('rejects a bad buyer token, cross-invoice read, redirects and excessive responses', async () => {
 		const { server, fetcher, status, invoice } = fixture();
 		await server.create(terms);
 		await expect(server.status(terms.orderId, 'wrong')).rejects.toThrow('ORDER_MISMATCH');
+		await expect(server.status('missing', terms.orderToken)).rejects.toThrow('ORDER_MISMATCH');
 		await expect(server.recheck(terms.orderId, 'other')).rejects.toThrow('INVOICE_MISMATCH');
 		expect(fetcher).toHaveBeenCalledTimes(2);
 		for (const response of [
@@ -427,26 +539,396 @@ describe('BTCPay server checkout', () => {
 		invoice.id = 'changed';
 		await expect(status()).rejects.toThrow('INVOICE_MISMATCH');
 	});
-	it.each(['0', '-1', '1e1', '0.', ' 1', 'NaN', '1.0000000000000000000000000000001'])(
-		'refuses nonpositive or malformed price %s before I/O',
-		async (amount) => {
-			const { server, fetcher } = fixture();
-			await expect(server.create({ ...terms, amount })).rejects.toThrow('INVALID_AMOUNT');
-			expect(fetcher).not.toHaveBeenCalled();
+
+	it('gives up on a request that takes longer than fifteen seconds', async () => {
+		const { setup, status, fetcher } = fixture();
+		await setup();
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		fetcher.mockImplementationOnce(
+			(_url, opts) =>
+				new Promise((_resolve, reject) => {
+					opts?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+				}),
+		);
+		const outcome = expect(status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+		await vi.advanceTimersByTimeAsync(15000);
+		await outcome;
+	});
+});
+
+describe('BTCPay transport behavior through the server', () => {
+	async function readWith(response: Response) {
+		const f = fixture();
+		await f.setup();
+		f.fetcher.mockResolvedValueOnce(response);
+		return f;
+	}
+
+	it('sends reads and writes with the key, JSON headers and no redirects, cookies or cache', async () => {
+		const { server, fetcher, status } = fixture();
+		await server.create(terms);
+		await status();
+		const [[postUrl, post], [getUrl, get]] = [fetcher.mock.calls[0], fetcher.mock.calls[1]];
+		expect(postUrl).toBe(invoices);
+		expect(post).toMatchObject({
+			method: 'POST',
+			redirect: 'error',
+			cache: 'no-store',
+			credentials: 'omit',
+			headers: {
+				Authorization: 'token private-test-key',
+				'Content-Type': 'application/json',
+				Accept: 'application/json',
+			},
+		});
+		expect(post?.signal).toBeInstanceOf(AbortSignal);
+		expect(getUrl).toBe(invoices + '/' + paymentId + '?includePaymentMethods=true');
+		expect(get).toMatchObject({
+			method: 'GET',
+			redirect: 'error',
+			cache: 'no-store',
+			credentials: 'omit',
+			headers: { Authorization: 'token private-test-key' },
+		});
+		expect(get?.body).toBeUndefined();
+	});
+
+	it('treats an empty body as no data and requires JSON for a non-empty one', async () => {
+		for (const empty of [new Response(null), new Response('')]) {
+			const { status } = await readWith(empty);
+			await expect(status()).rejects.toThrow('INVALID_RESPONSE');
+		}
+		for (const refused of [
+			new Response('{}', { headers: { 'content-type': 'text/plain' } }),
+			new Response('{}'),
+			new Response(new Uint8Array([123, 125])),
+			new Response('{}', { headers: { 'content-type': 'application/jsonx' } }),
+		]) {
+			const { status } = await readWith(refused);
+			await expect(status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+		}
+	});
+
+	it('reads a JSON body whose content type carries a charset', async () => {
+		const { status, invoice, fetcher, setup } = fixture();
+		await setup();
+		fetcher.mockResolvedValueOnce(
+			new Response(JSON.stringify(invoice), {
+				headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+			}),
+		);
+		expect(await status()).toMatchObject({ state: 'pay', payment: { methodId: 'BTC-CHAIN' } });
+	});
+
+	it('refuses a body that is not valid UTF-8', async () => {
+		const { status } = await readWith(
+			new Response(new Uint8Array([0xff, 0xfe]), {
+				headers: { 'content-type': 'application/json' },
+			}),
+		);
+		await expect(status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+	});
+
+	it('uses the global fetch when no fetcher is given', async () => {
+		const { invoice, config } = fixture();
+		const spy = vi.fn(async () => Response.json(invoice));
+		vi.stubGlobal('fetch', spy);
+		try {
+			const server = createBTCPayServer({ ...config, fetcher: undefined });
+			expect(await server.create(terms)).toMatchObject({ state: 'choose' });
+			expect(spy.mock.calls[0]).toEqual([invoices, expect.objectContaining({ method: 'POST' })]);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('refuses a response that came from another address', async () => {
+		const wrong = Response.json({});
+		Object.defineProperty(wrong, 'url', { value: 'https://other.example.test/x' });
+		const { status } = await readWith(wrong);
+		await expect(status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+	});
+
+	it('refuses a response that was redirected', async () => {
+		const redirected = Response.json({});
+		Object.defineProperty(redirected, 'redirected', { value: true });
+		const { status } = await readWith(redirected);
+		await expect(status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+	});
+
+	it('treats a client error on invoice creation as a refusal and remembers it', async () => {
+		const { server, fetcher, orders } = fixture();
+		fetcher.mockResolvedValueOnce(new Response(null, { status: 422 }));
+		await expect(server.create(terms)).rejects.toThrow('CREATE_REFUSED');
+		expect(await orders.load()).toMatchObject({ createRefused: true, observed: 'review' });
+		await expect(server.recover(terms.orderId)).rejects.toThrow('CREATE_REFUSED');
+		expect(fetcher).toHaveBeenCalledTimes(1);
+	});
+
+	it('looks the invoice up again when creation fails with a server error', async () => {
+		const { server, fetcher } = fixture();
+		fetcher.mockResolvedValueOnce(new Response(null, { status: 500 }));
+		expect(await server.create(terms)).toMatchObject({ state: 'choose' });
+		expect(fetcher.mock.calls[1][0]).toBe(
+			invoices + '?orderId=' + terms.orderId + '&includeArchived=true',
+		);
+	});
+
+	it('treats a client or server error on a read as a failure, not a refusal', async () => {
+		for (const status of [404, 422, 500]) {
+			const f = await readWith(new Response(null, { status }));
+			await expect(f.status()).rejects.toThrow('UPSTREAM_REQUEST_FAILED');
+		}
+	});
+});
+
+describe('BTCPay decimal amounts', () => {
+	it('compares the invoice amount to the order amount by value', async () => {
+		const { server, invoice, status } = fixture();
+		await server.create(terms);
+		invoice.amount = '24.000000';
+		expect(await status()).toMatchObject({ state: 'choose' });
+		invoice.amount = '24.01';
+		await expect(status()).rejects.toThrow('INVOICE_MISMATCH');
+		for (const amount of ['-1', '1e3', '0.', 24])
+			await expect(
+				(async () => {
+					invoice.amount = amount as string;
+					return status();
+				})(),
+			).rejects.toThrow('INVALID_AMOUNT');
+	});
+
+	it('keeps thirty decimals exact when matching the invoice', async () => {
+		const smallest = '0.000000000000000000000000000001';
+		const { server, invoice, status } = fixture();
+		invoice.amount = smallest;
+		expect(await server.create({ ...terms, amount: smallest })).toMatchObject({
+			state: 'choose',
+			amount: smallest,
+		});
+		invoice.amount = '0.000000000000000000000000000002';
+		await expect(status()).rejects.toThrow('INVOICE_MISMATCH');
+		invoice.amount = '0.0000000000000000000000000000010';
+		await expect(status()).rejects.toThrow('INVALID_AMOUNT');
+	});
+
+	it.each([
+		['24.00000', 'settled'],
+		['24', 'settled'],
+		['24.01', 'review'],
+		['23.99', 'review'],
+	])(
+		'settles only when the paid amount %s equals the order amount by value',
+		async (paid, state) => {
+			const { setup, settle, invoice, status } = fixture();
+			await setup();
+			settle();
+			invoice.paidAmount = paid;
+			expect(await status()).toMatchObject({ state });
 		},
 	);
-	it('rejects a different price for a method already shown', async () => {
-		const { setup, bitcoin, status } = fixture();
+
+	it('refuses a paid amount that is not a decimal', async () => {
+		const { setup, settle, invoice, status } = fixture();
 		await setup();
-		bitcoin.amount = bitcoin.due = '0.00040001';
-		await expect(status()).rejects.toThrow('QUOTE_CHANGED');
+		settle();
+		invoice.paidAmount = '-1';
+		await expect(status()).rejects.toThrow('INVALID_AMOUNT');
 	});
-	it('fails closed for unknown and unavailable methods', async () => {
-		const { invoice, unknown, server } = fixture();
-		invoice.paymentMethods = [unknown];
-		expect((await server.create(terms)).state).toBe('review');
-		invoice.paymentMethods.push(unknown);
-		await expect(server.recover(terms.orderId)).rejects.toThrow('DUPLICATE_METHOD');
+
+	it('sends an order to review when a method shows funds or a method reports a bad amount', async () => {
+		const first = fixture();
+		await first.setup();
+		first.bitcoin.paymentMethodPaid = '0.5';
+		expect(await first.status()).toMatchObject({ state: 'review' });
+		const second = fixture();
+		await second.setup();
+		second.litecoin.totalPaid = '0.1';
+		expect(await second.status()).toMatchObject({ state: 'review' });
+		const third = fixture();
+		await third.setup();
+		third.bitcoin.paymentMethodPaid = '-1';
+		await expect(third.status()).rejects.toThrow('INVALID_AMOUNT');
+	});
+});
+
+describe('BTCPay payment state', () => {
+	async function ready() {
+		const f = fixture();
+		await f.setup();
+		return f;
+	}
+	const cases: [string, (f: Fixture) => void, string][] = [
+		['a processing invoice', (f) => (f.invoice.status = 'Processing'), 'checking'],
+		['an expired invoice without funds', (f) => (f.invoice.status = 'Expired'), 'expired'],
+		[
+			'an expired invoice with a payment',
+			(f) => {
+				f.invoice.status = 'Expired';
+				f.bitcoin.payments = [{ id: 'tx' }];
+			},
+			'review',
+		],
+		['an invalid invoice', (f) => (f.invoice.status = 'Invalid'), 'review'],
+		['an unrecognized status', (f) => (f.invoice.status = 'Weird'), 'review'],
+		['an archived invoice', (f) => (f.invoice.archived = true), 'review'],
+		[
+			'an in-time partial payment',
+			(f) => {
+				f.invoice.additionalStatus = 'PaidPartial';
+				f.invoice.paidAmount = '12';
+				f.bitcoin.payments = [{ id: 'tx' }];
+			},
+			'checking',
+		],
+		['a settled invoice', (f) => f.settle(), 'settled'],
+		['a settled invoice paid on another method', (f) => f.settle(f.litecoin), 'settled'],
+		[
+			'a settled invoice that reports less than the price',
+			(f) => {
+				f.settle();
+				f.invoice.paidAmount = '23.99';
+			},
+			'review',
+		],
+		[
+			'a settled invoice that reports more than the price',
+			(f) => {
+				f.settle();
+				f.invoice.paidAmount = '24.01';
+			},
+			'review',
+		],
+		[
+			'a settled invoice with no funds seen',
+			(f) => {
+				f.invoice.status = 'Settled';
+				f.invoice.paidAmount = '0';
+			},
+			'review',
+		],
+		['funds counted on the method', (f) => (f.bitcoin.paymentMethodPaid = '0.0001'), 'review'],
+		['funds counted in the method total', (f) => (f.litecoin.totalPaid = '0.0001'), 'review'],
+		['funds counted on the invoice', (f) => (f.invoice.paidAmount = '1'), 'review'],
+		['a payment listed on a method', (f) => (f.bitcoin.payments = [{ id: 'tx' }]), 'review'],
+	];
+	it.each(cases)('treats %s', async (_name, change, expected) => {
+		const f = await ready();
+		change(f);
+		expect((await f.status()).state).toBe(expected);
+	});
+
+	it.each(['Marked', 'PaidLate', 'PaidPartial', 'PaidOver', 'Invalid', 'Unknown'])(
+		'holds %s invoices for review',
+		async (additionalStatus) => {
+			const f = await ready();
+			f.settle();
+			f.invoice.additionalStatus = additionalStatus;
+			expect((await f.status()).state).toBe('review');
+			expect(await f.notify()).toMatchObject({ status: 'pending', metadata: { state: 'review' } });
+		},
+	);
+
+	it('holds a settled invoice that reports no paid amount', async () => {
+		const f = await ready();
+		f.settle();
+		f.invoice.paidAmount = undefined;
+		expect((await f.status()).state).toBe('review');
+	});
+
+	it('reports no paying method when the only payment row carries a zero total', async () => {
+		const f = await ready();
+		f.settle();
+		f.bitcoin.paymentMethodPaid = '0';
+		const event = await f.notify();
+		expect(event).toMatchObject({ status: 'success', metadata: { state: 'settled' } });
+		expect(event?.metadata).not.toHaveProperty('methodId');
+	});
+
+	it('moves past an expiry time with no funds to expired and with funds to review', async () => {
+		const f = await ready();
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(Date.now() + 3_600_000);
+		expect((await f.status()).state).toBe('expired');
+		const g = await ready();
+		g.bitcoin.totalPaid = '0.0001';
+		expect((await g.status()).state).toBe('review');
+	});
+
+	it('does not wait on a partial payment once the invoice time is over', async () => {
+		const f = await ready();
+		f.invoice.additionalStatus = 'PaidPartial';
+		f.invoice.paidAmount = '12';
+		f.bitcoin.payments = [{ id: 'tx' }];
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(Date.now() + 3_600_000);
+		expect((await f.status()).state).toBe('review');
+	});
+
+	it('never lets payment options come back once payment started or the invoice ended', async () => {
+		for (const [status, state] of [
+			['Expired', 'expired'],
+			['Processing', 'checking'],
+			['Invalid', 'review'],
+		]) {
+			const f = fixture();
+			await f.setup();
+			f.invoice.status = status;
+			expect(await f.select()).toEqual({ ...terms, version: 1, state });
+			f.invoice.status = 'New';
+			expect((await f.status()).state).toBe('review');
+			await expect(f.select('LTC-CHAIN')).resolves.toMatchObject({ state: 'review' });
+		}
+	});
+
+	it('does not activate a method when the invoice has already moved on', async () => {
+		const f = fixture();
+		f.litecoin.activated = false;
+		await f.server.create(terms);
+		f.invoice.status = 'Processing';
+		expect((await f.select('LTC-CHAIN')).state).toBe('checking');
+		expect(f.fetcher.mock.calls.some(([path]) => String(path as string).endsWith('activate'))).toBe(
+			false,
+		);
+	});
+
+	it('holds a previously settled invoice when the store reports processing again', async () => {
+		const { setup, settle, invoice, notify, orders } = fixture();
+		await setup();
+		settle();
+		expect((await notify())?.status).toBe('success');
+		invoice.status = 'Processing';
+		expect(await notify()).toMatchObject({ status: 'pending', metadata: { state: 'review' } });
+		expect(await orders.load()).toMatchObject({ observed: 'review' });
+		invoice.status = 'Settled';
+		expect((await notify())?.status).toBe('pending');
+	});
+
+	it('holds an invoice that expired and later settled', async () => {
+		const f = await ready();
+		f.invoice.status = 'Expired';
+		expect((await f.status()).state).toBe('expired');
+		f.settle();
+		expect((await f.status()).state).toBe('review');
+	});
+
+	it('holds an invoice that was checking and then expired', async () => {
+		const f = await ready();
+		f.invoice.status = 'Processing';
+		expect((await f.status()).state).toBe('checking');
+		f.invoice.status = 'Expired';
+		expect((await f.status()).state).toBe('review');
+	});
+
+	it('holds a settled invoice that returns to new or to a partial payment', async () => {
+		for (const patch of [{ status: 'New' }, { status: 'New', additionalStatus: 'PaidPartial' }]) {
+			const f = await ready();
+			f.settle();
+			expect((await f.status()).state).toBe('settled');
+			Object.assign(f.invoice, patch);
+			expect((await f.status()).state).toBe('review');
+		}
 	});
 });
 
@@ -465,6 +947,14 @@ describe('BTCPay signed events and exact settlement', () => {
 			expect((await server.create(terms)).state).toBe('review');
 		},
 	);
+	it('records a hold once and leaves an existing hold alone', async () => {
+		const { setup, notify, orders } = fixture();
+		await setup();
+		await notify({ overPaid: true });
+		const saves = orders.save.mock.calls.length;
+		await notify({ overPaid: true, deliveryId: 'again' });
+		expect(orders.save.mock.calls.length).toBe(saves);
+	});
 	it('saves a verified refund hold before an invoice lookup fails and ignores a mismatched invoice', async () => {
 		const { setup, settle, notify, server, fetcher } = fixture();
 		await setup();
@@ -513,7 +1003,60 @@ describe('BTCPay signed events and exact settlement', () => {
 		const { verifier, orders } = fixture();
 		const body = '€'.repeat(350000);
 		await expect(verifier.verify(body, sign('different'))).rejects.toThrow('INVALID_BODY_SIZE');
+		await expect(verifier.verify('a'.repeat(1048577), sign('x'))).rejects.toThrow(
+			'INVALID_BODY_SIZE',
+		);
+		await expect(verifier.verify('', sign(''))).rejects.toThrow('INVALID_BODY_SIZE');
 		expect(orders.load).not.toHaveBeenCalled();
+	});
+	it('reports the one method that received funds in the event metadata', async () => {
+		const { setup, settle, notify, litecoin } = fixture();
+		await setup();
+		settle(litecoin);
+		expect(await notify()).toMatchObject({
+			status: 'success',
+			amount: 24,
+			currency: 'USD',
+			metadata: {
+				state: 'settled',
+				exactAmount: '24.00',
+				methodId: 'LTC-CHAIN',
+				payCurrency: 'LTC',
+				payAmount: '0.30000000',
+			},
+		});
+	});
+	it('reports no paying method when none or several received funds', async () => {
+		const none = fixture();
+		await none.setup();
+		none.invoice.status = 'Settled';
+		none.invoice.paidAmount = '24';
+		const first = await none.notify();
+		expect(first).toMatchObject({ status: 'success', metadata: { state: 'settled' } });
+		for (const key of ['methodId', 'payCurrency', 'payAmount'])
+			expect(first?.metadata).not.toHaveProperty(key);
+
+		const two = fixture();
+		await two.setup();
+		two.settle();
+		two.settle(two.litecoin);
+		const second = await two.notify();
+		expect(second).toMatchObject({ status: 'success', metadata: { state: 'settled' } });
+		for (const key of ['methodId', 'payCurrency', 'payAmount'])
+			expect(second?.metadata).not.toHaveProperty(key);
+	});
+	it('reports no paying method when the paid method has no currency or no paid total', async () => {
+		const noCurrency = fixture();
+		await noCurrency.setup();
+		noCurrency.settle();
+		noCurrency.bitcoin.currency = null;
+		expect((await noCurrency.notify())?.metadata).not.toHaveProperty('methodId');
+
+		const noTotal = fixture();
+		await noTotal.setup();
+		noTotal.settle();
+		noTotal.bitcoin.paymentMethodPaid = undefined;
+		expect((await noTotal.notify())?.metadata).not.toHaveProperty('methodId');
 	});
 	it('uses the original payment reference across retries and reads the current invoice every time', async () => {
 		const { setup, settle, invoice, status, notify, verifier } = fixture();
@@ -531,7 +1074,7 @@ describe('BTCPay signed events and exact settlement', () => {
 			status: 'success',
 			amount: 24,
 			currency: 'USD',
-			metadata: { payAmount: '0.00040000', exactAmount: '24.00' },
+			metadata: { payAmount: '0.00040000', methodId: 'BTC-CHAIN', exactAmount: '24.00' },
 		});
 		expect(JSON.stringify(result)).not.toContain(terms.orderToken);
 		expect(await notify({ deliveryId: 'attempt2', isRedelivery: true })).toMatchObject({
@@ -546,6 +1089,17 @@ describe('BTCPay signed events and exact settlement', () => {
 		invoice.status = 'Invalid';
 		expect((await status()).state).toBe('review');
 	});
+	it('defaults the original delivery id and maps an expired invoice to failed', async () => {
+		const { setup, invoice, notify } = fixture();
+		await setup();
+		invoice.status = 'Expired';
+		expect(
+			await notify({ type: 'InvoiceExpired', deliveryId: 'only', originalDeliveryId: undefined }),
+		).toMatchObject({
+			status: 'failed',
+			metadata: { state: 'expired', deliveryId: 'only', originalDeliveryId: 'only' },
+		});
+	});
 	it('authenticates the exact bytes before any lookup and checks the store and webhook', async () => {
 		const { notify, verifier, orders, fetcher } = fixture();
 		const raw = JSON.stringify(event);
@@ -553,83 +1107,44 @@ describe('BTCPay signed events and exact settlement', () => {
 		await expect(verifier.verify(event, sign(raw))).rejects.toThrow('RAW_BODY_REQUIRED');
 		await expect(verifier.verify('{', sign('{'))).rejects.toThrow('INVALID_EVENT');
 		await expect(
+			verifier.verify(new Uint8Array([0xff, 0xfe]), sign(new Uint8Array([0xff, 0xfe]))),
+		).rejects.toThrow('INVALID_EVENT');
+		await expect(
 			verifier.verify(raw, { 'BTCPay-Sig': 'bad', ...{ 'btcpay-sig': sign(raw)['BTCPay-Sig'] } }),
 		).rejects.toThrow('INVALID_SIGNATURE');
+		await expect(verifier.verify(raw, {})).rejects.toThrow('INVALID_SIGNATURE');
+		await expect(verifier.verify(raw, new Headers())).rejects.toThrow('INVALID_SIGNATURE');
+		await expect(verifier.verify(raw, { 'btcpay-sig': 'sha256=short' })).rejects.toThrow(
+			'INVALID_SIGNATURE',
+		);
+		await expect(verifier.verify(raw)).rejects.toThrow('INVALID_RESPONSE');
 		await expect(notify({ storeId: 'second' })).rejects.toThrow('WRONG_STORE');
 		await expect(notify({ webhookId: 'second' })).rejects.toThrow('WRONG_WEBHOOK');
 		expect(await notify({ type: 'PayoutCreated' })).toBeNull();
+		expect(await notify({ type: 42 })).toBeNull();
 		expect(orders.load).not.toHaveBeenCalled();
 		expect(fetcher).not.toHaveBeenCalled();
 	});
-	it.each(['Marked', 'PaidLate', 'PaidPartial', 'PaidOver', 'Invalid', 'Unknown'])(
-		'holds %s invoices for review',
-		async (additionalStatus) => {
-			const { setup, settle, invoice, notify } = fixture();
-			await setup();
-			settle();
-			invoice.additionalStatus = additionalStatus;
-			expect(await notify()).toMatchObject({ status: 'pending', metadata: { state: 'review' } });
-		},
-	);
-	it('will not show instructions again when payment has started or the invoice expired', async () => {
-		for (const [status, state] of [
-			['Expired', 'expired'],
-			['Processing', 'checking'],
-			['Invalid', 'review'],
-		]) {
-			const f = fixture();
-			await f.setup();
-			f.invoice.status = status;
-			expect(await f.select()).toEqual({ ...terms, version: 1, state });
-			f.invoice.status = 'New';
-			expect((await f.status()).state).toBe('review');
-		}
-	});
-	it('compares split payments in integer units for every split across a cent boundary', async () => {
-		for (const difference of [-1n, 0n, 1n]) {
-			for (const part of [1n, 499n, 999n, 1000n, 1001n, 39998n]) {
-				const { setup, settle, bitcoin, status } = fixture();
-				await setup();
-				settle();
-				const decimal = (n: bigint) => '0.' + n.toString().padStart(8, '0');
-				bitcoin.payments = [
-					{ ...bitcoin.payments[0], value: decimal(part) },
-					{ ...bitcoin.payments[0], id: 'tx#1', value: decimal(40000n - part + difference) },
-				];
-				expect((await status()).state).toBe(difference === 0n ? 'settled' : 'review');
-			}
-		}
-	});
-	it.each([
-		'missing',
-		'unaccounted',
-		'processing',
-		'wrongDestination',
-		'late',
-		'duplicate',
-		'mixed',
-		'wrongAsset',
-		'unpaid',
-		'wrongPrice',
-	])('holds %s evidence for review', async (reason) => {
-		const { setup, settle, bitcoin, unknown, invoice, status } = fixture();
+	it('accepts a lowercase header name and an uppercase signature', async () => {
+		const { setup, verifier } = fixture();
 		await setup();
-		settle();
-		const payment = bitcoin.payments[0];
-		if (reason === 'missing') bitcoin.payments = [];
-		if (reason === 'unaccounted') payment.accounted = false;
-		if (reason === 'processing') payment.status = 'Processing';
-		if (reason === 'wrongDestination') payment.destination = 'other';
-		if (reason === 'late') payment.receivedDate = invoice.expirationTime;
-		if (reason === 'duplicate')
-			bitcoin.payments = [
-				{ ...payment, value: '0.0002' },
-				{ ...payment, value: '0.0002' },
-			];
-		if (reason === 'mixed') unknown.paymentMethodPaid = '0.1';
-		if (reason === 'wrongAsset') bitcoin.currency = 'DOGE';
-		if (reason === 'unpaid') bitcoin.due = '0.01';
-		if (reason === 'wrongPrice') invoice.paidAmount = '23.99';
-		expect((await status()).state).toBe('review');
+		const raw = JSON.stringify(event);
+		const signature = sign(raw)['BTCPay-Sig'];
+		const upper = 'sha256=' + signature.slice(7).toUpperCase();
+		expect(await verifier.verify(raw, { 'btcpay-sig': upper })).toMatchObject({
+			provider: 'btcpayserver',
+			status: 'pending',
+		});
+	});
+	it('requires a webhook secret', async () => {
+		const { server } = fixture();
+		const verifier = createBTCPayServerVerifier({ server, webhookId, webhookSecret: '  ' });
+		await expect(verifier.verify('{}', sign('{}'))).rejects.toThrow('webhookSecret required');
+	});
+	it('refuses an event with an invalid invoice or order reference', async () => {
+		const { notify } = fixture();
+		await expect(notify({ invoiceId: 'bad id' })).rejects.toThrow('INVALID_ID');
+		await expect(notify({ metadata: {} })).rejects.toThrow('INVALID_ID');
+		await expect(notify({ deliveryId: undefined })).rejects.toThrow('INVALID_ID');
 	});
 });

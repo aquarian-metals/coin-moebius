@@ -1,4 +1,3 @@
-import { signedNotice } from './beam.js';
 import {
 	bytesToHex,
 	hmacSign,
@@ -12,7 +11,6 @@ export interface BTCPayServerVerifierConfig {
 	server: BTCPayServer;
 	webhookSecret: string;
 	webhookId: string;
-	pirateOrderId?: string;
 }
 
 const maxWebhookBytes = 1024 * 1024;
@@ -62,53 +60,23 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 			}
 			const event = record(value);
 			ensure(event.storeId === server.storeId, 'WRONG_STORE');
-			const beam = server.profile === 'beam';
-			if (!beam) ensure(event.webhookId === identifier(webhookId), 'WRONG_WEBHOOK');
+			ensure(event.webhookId === identifier(webhookId), 'WRONG_WEBHOOK');
 			const recognized = typeof event.type === 'string' && invoiceEvents.has(event.type);
 			const hold =
 				event.type === 'InvoiceRefund' || event.manuallyMarked === true || event.overPaid === true;
 			if (!recognized && !hold) return null;
 			const invoiceId = identifier(event.invoiceId);
-			const pirate = server.profile === 'pirate' && event.metadata === undefined;
-			const orderId = identifier(
-				beam ? event.orderId : pirate ? config.pirateOrderId : record(event.metadata).orderId,
-			);
-			if (pirate && event.orderId !== undefined)
-				ensure(event.orderId === orderId, 'ORDER_MISMATCH');
-			if (beam && event.metadata !== undefined)
-				ensure(record(event.metadata).orderId === orderId, 'ORDER_MISMATCH');
+			const orderId = identifier(record(event.metadata).orderId);
 			if (hold) await server.holdForReview(orderId, invoiceId);
 			if (!recognized) return null;
-			const deliveryId = beam
-				? bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
-				: identifier(event.deliveryId);
-			const originalDeliveryId = beam
-				? deliveryId
-				: identifier(event.originalDeliveryId ?? deliveryId);
-			const { state, amount, currency, quote } = await server.recheck(orderId, invoiceId, {
-				[signedNotice]: event,
-			});
-			const holdBeam =
-				beam &&
-				(!server.verifyBeam ||
-					(server.verifyBeamInvoices && event.metadata !== undefined) ||
-					state !== 'settled' ||
-					event.type !== 'InvoiceSettled' ||
-					event.status !== 'Settled' ||
-					event.currency !== currency ||
-					event.amount !== Number(amount));
-			const status = holdBeam
-				? 'pending'
-				: state === 'settled'
-					? 'success'
-					: state === 'expired'
-						? 'failed'
-						: 'pending';
+			const deliveryId = identifier(event.deliveryId);
+			const originalDeliveryId = identifier(event.originalDeliveryId ?? deliveryId);
+			const { state, amount, currency, paid } = await server.recheck(orderId, invoiceId);
 			return {
 				kind: 'payment',
 				provider: 'btcpayserver',
 				paymentId: orderId,
-				status,
+				status: state === 'settled' ? 'success' : state === 'expired' ? 'failed' : 'pending',
 				amount: eventAmount(amount),
 				currency,
 				timestamp: Date.now(),
@@ -118,13 +86,11 @@ export function createBTCPayServerVerifier(config: BTCPayServerVerifierConfig) {
 					deliveryId,
 					originalDeliveryId,
 					exactAmount: amount,
-					state: holdBeam ? 'review' : state,
-					...(quote && {
-						methodId: quote.methodId,
-						payCurrency: quote.currency,
-						payAmount: quote.amount,
-						network: quote.network,
-						assetId: quote.assetId,
+					state,
+					...(paid && {
+						methodId: paid.methodId,
+						payCurrency: paid.currency,
+						payAmount: paid.amount,
 					}),
 				},
 			};
