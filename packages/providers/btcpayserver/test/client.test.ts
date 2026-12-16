@@ -1,10 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPaymentManager } from '@aquarian-metals/coin-moebius-core';
-import { createBTCPayServerProvider } from '../src/index.js';
+import { createBTCPayServerProvider, paymentFrameUrl } from '../src/index.js';
 import type { BTCPayCheckout, BTCPayServerProviderConfig } from '../src/index.js';
 
 const order = {
-	version: 1,
+	version: 2,
 	orderToken: 'buyer_token',
 	orderId: 'public_order_id',
 	amount: '24.00',
@@ -17,27 +17,19 @@ const token = {
 	network: 'Solana',
 	assetId: 'usdc_mint',
 };
+const link = 'https://pay.example.test/i/invoice123';
+const expiresAt = Date.now() + 600_000;
 const choose = { ...order, state: 'choose', methods: [bitcoin, token] } as const;
-const instructions = {
-	...bitcoin,
-	amount: '0.00000001',
-	destination: 'bcrt1qtestaddress',
-	uri: 'bitcoin:bcrt1qtestaddress?amount=0.00000001',
-	expiresAt: Date.now() + 600_000,
-};
-const pay = { ...order, state: 'instructions', instructions };
-const tokenPay = {
-	...pay,
-	instructions: {
-		...token,
-		amount: '24.000001',
-		destination: 'test_mint_recipient',
-		memo: 'purchase_ref',
-		expiresAt: instructions.expiresAt,
-	},
-};
+const payFor = (methodId: string, patch: Record<string, unknown> = {}) => ({
+	...order,
+	state: 'pay',
+	payment: { methodId, url: link, expiresAt, ...patch },
+});
+const pay = payFor(bitcoin.methodId);
+const tokenPay = payFor(token.methodId);
 const checking = { ...order, state: 'checking' };
 const settled = { ...order, state: 'settled' };
+const review = { ...order, state: 'review' };
 const options = { productId: 'book', amount: 0.01, currency: 'EUR', metadata: { private: true } };
 const checkoutEndpoint = '/api/checkout/btcpayserver';
 const retryKey = 'purchase_123';
@@ -53,6 +45,10 @@ function client(...responses: unknown[]) {
 		);
 	return { provider, config, onState, fetcher, requests };
 }
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
 
 describe('BTCPay Server checkout', () => {
 	it('reconciles an uncertain choice before allowing another method', async () => {
@@ -102,8 +98,31 @@ describe('BTCPay Server checkout', () => {
 			);
 		},
 	);
+	it.each([settled, { ...order, state: 'expired' }])(
+		'does not report a pending payment when the order is already $state',
+		async (finished) => {
+			const { provider, onState } = client(finished);
+			const callbacks = { onError: vi.fn(), onSuccess: vi.fn(), onPending: vi.fn() };
+			await provider.initiate(options, callbacks);
+			expect(callbacks.onPending).not.toHaveBeenCalled();
+			expect(callbacks.onError).not.toHaveBeenCalled();
+			expect(onState).toHaveBeenCalledWith(finished);
+		},
+	);
+	it('wraps a renderer failure that is not an Error', async () => {
+		const { provider, onState } = client(choose);
+		onState.mockImplementationOnce(() => {
+			const failure: unknown = 'renderer failed';
+			throw failure;
+		});
+		const callbacks = { onError: vi.fn(), onSuccess: vi.fn(), onPending: vi.fn() };
+		await provider.initiate(options, callbacks);
+		expect(callbacks.onError).toHaveBeenCalledWith(
+			new Error('coin-moebius/btcpayserver: CHECKOUT_FAILED'),
+		);
+	});
 	it.each(['refused', 'invalid', 'uncertain'])(
-		'retains the previous quote after a %s switch',
+		'keeps the previous payment after a %s switch',
 		async (problem) => {
 			const { provider, fetcher, onState } = client(choose, pay, pay, tokenPay);
 			await provider.create('book');
@@ -155,10 +174,10 @@ describe('BTCPay Server checkout', () => {
 		expect(onSuccess).not.toHaveBeenCalled();
 		expect(onState.mock.calls.map(([state]) => state)).toEqual([choose, pay, checking, settled]);
 		expect(requests()).toEqual([
-			{ version: 1, action: 'create', productId: 'book', retryKey },
-			{ version: 1, action: 'select', orderToken: order.orderToken, methodId: bitcoin.methodId },
-			{ version: 1, action: 'status', orderToken: order.orderToken },
-			{ version: 1, action: 'status', orderToken: order.orderToken },
+			{ version: 2, action: 'create', productId: 'book', retryKey },
+			{ version: 2, action: 'select', orderToken: order.orderToken, methodId: bitcoin.methodId },
+			{ version: 2, action: 'status', orderToken: order.orderToken },
+			{ version: 2, action: 'status', orderToken: order.orderToken },
 		]);
 		for (const [url, init] of fetcher.mock.calls) {
 			expect(url).toBe(checkoutEndpoint);
@@ -182,7 +201,7 @@ describe('BTCPay Server checkout', () => {
 		expect(await provider.create('book')).toEqual(choose);
 		expect(await provider.create('book')).toEqual(checking);
 		const create = {
-			version: 1,
+			version: 2,
 			action: 'create',
 			productId: 'book',
 			retryKey,
@@ -191,7 +210,7 @@ describe('BTCPay Server checkout', () => {
 		expect(requests()).toEqual([
 			create,
 			create,
-			{ version: 1, action: 'status', orderToken: order.orderToken },
+			{ version: 2, action: 'status', orderToken: order.orderToken },
 		]);
 	});
 
@@ -204,87 +223,72 @@ describe('BTCPay Server checkout', () => {
 	});
 
 	it('resumes a saved order and allows switching between offered methods before payment', async () => {
-		const { provider } = client(choose, pay, tokenPay);
+		const { provider, requests } = client(choose, pay, tokenPay);
 		await provider.status(order.orderToken);
-		await provider.selectMethod(order.orderToken, bitcoin.methodId);
+		expect(await provider.selectMethod(order.orderToken, bitcoin.methodId)).toEqual(pay);
 		expect(await provider.selectMethod(order.orderToken, token.methodId)).toEqual(tokenPay);
 		await expect(provider.create('book')).rejects.toThrow('ORDER_MISMATCH');
-	});
-
-	it.each([
-		{
-			field: 'destination',
-			original: pay,
-			change: { destination: 'bcrt1qother', uri: 'bitcoin:bcrt1qother?amount=0.00000001' },
-		},
-		{
-			field: 'amount',
-			original: pay,
-			change: { amount: '0.00000002', uri: 'bitcoin:bcrt1qtestaddress?amount=0.00000002' },
-		},
-		{ field: 'wallet link', original: pay, change: { uri: undefined } },
-		{ field: 'memo', original: tokenPay, change: { memo: 'other_ref' } },
-		{ field: 'expiry', original: pay, change: { expiresAt: instructions.expiresAt + 1 } },
-	])('keeps the first $field on refresh and after switching back', async ({ original, change }) => {
-		const other = original.instructions.methodId === bitcoin.methodId ? tokenPay : pay;
-		const altered = { ...original, instructions: { ...original.instructions, ...change } };
-		const { provider, onState } = client(
-			choose,
-			original,
-			altered,
-			original,
-			other,
-			altered,
-			original,
-		);
-		const select = () => provider.selectMethod(order.orderToken, original.instructions.methodId);
-		await provider.create('book');
-		expect(await select()).toEqual(original);
-		await expect(provider.status(order.orderToken)).rejects.toThrow('QUOTE_CHANGED');
-		expect(await provider.status(order.orderToken)).toEqual(original);
-		await provider.selectMethod(order.orderToken, other.instructions.methodId);
-		await expect(select()).rejects.toThrow('QUOTE_CHANGED');
-		expect(await select()).toEqual(original);
-		expect(onState.mock.calls.map(([view]) => view)).toEqual([
-			choose,
-			original,
-			original,
-			other,
-			original,
+		expect(requests().map((request) => request.methodId)).toEqual([
+			undefined,
+			bitcoin.methodId,
+			token.methodId,
 		]);
 	});
 
-	it('checks the original quote when a switch back loses its response', async () => {
-		const altered = {
-			...pay,
-			instructions: { ...instructions, expiresAt: instructions.expiresAt + 1000 },
-		};
-		const { provider, onState, fetcher } = client(choose, pay, tokenPay, altered, pay);
-		await provider.create('book');
-		await provider.selectMethod(order.orderToken, bitcoin.methodId);
-		await provider.selectMethod(order.orderToken, token.methodId);
-		fetcher.mockRejectedValueOnce(new Error('lost'));
-		await expect(provider.selectMethod(order.orderToken, bitcoin.methodId)).rejects.toThrow(
-			'CHECKOUT_UNAVAILABLE',
-		);
-		await expect(provider.status(order.orderToken)).rejects.toThrow('QUOTE_CHANGED');
+	it('resumes straight into a pay state and keeps the choice closed until a list arrives', async () => {
+		const { provider } = client(pay, choose);
 		expect(await provider.status(order.orderToken)).toEqual(pay);
-		expect(onState.mock.calls.map(([view]) => view)).toEqual([choose, pay, tokenPay, pay]);
+		await expect(provider.selectMethod(order.orderToken, bitcoin.methodId)).rejects.toThrow(
+			'METHOD_UNAVAILABLE',
+		);
+		expect(await provider.status(order.orderToken)).toEqual(choose);
 	});
 
-	it('protects restored instructions from changes by the renderer or the caller', async () => {
+	it('refuses a pay state nobody asked for once the method list was shown', async () => {
+		const { provider, onState } = client(choose, pay);
+		await provider.create('book');
+		await expect(provider.status(order.orderToken)).rejects.toThrow('METHOD_MISMATCH');
+		expect(onState).toHaveBeenCalledOnce();
+	});
+
+	it.each([
+		{ field: 'host', url: 'https://other.example.test/i/invoice123' },
+		{ field: 'invoice', url: 'https://pay.example.test/i/invoice999' },
+		{ field: 'scheme', url: 'http://127.0.0.1/i/invoice123' },
+	])('keeps the first pay link when the $field changes on refresh', async ({ url }) => {
+		const altered = payFor(bitcoin.methodId, { url });
+		const { provider, onState } = client(choose, pay, altered, pay);
+		await provider.create('book');
+		expect(await provider.selectMethod(order.orderToken, bitcoin.methodId)).toEqual(pay);
+		await expect(provider.status(order.orderToken)).rejects.toThrow('CHECKOUT_LINK_CHANGED');
+		expect(await provider.status(order.orderToken)).toEqual(pay);
+		expect(onState.mock.calls.map(([view]) => view)).toEqual([choose, pay, pay]);
+	});
+
+	it('keeps the first pay link when a switch returns another link', async () => {
+		const altered = payFor(token.methodId, { url: 'https://pay.example.test/i/invoice999' });
+		const { provider, onState } = client(choose, pay, altered, tokenPay);
+		await provider.create('book');
+		await provider.selectMethod(order.orderToken, bitcoin.methodId);
+		await expect(provider.selectMethod(order.orderToken, token.methodId)).rejects.toThrow(
+			'CHECKOUT_LINK_CHANGED',
+		);
+		expect(await provider.selectMethod(order.orderToken, token.methodId)).toEqual(tokenPay);
+		expect(onState.mock.calls.map(([view]) => view)).toEqual([choose, pay, tokenPay]);
+	});
+
+	it('protects restored payment details from changes by the renderer or the caller', async () => {
 		const { provider, onState } = client(pay, pay);
 		onState.mockImplementationOnce((view) => {
-			if (view.state === 'instructions') view.instructions.destination = 'edited';
+			if (view.state === 'pay') view.payment.url = 'https://edited.example.test/i/x';
 		});
 		const resumed = await provider.status(order.orderToken);
-		if (resumed.state !== 'instructions') throw new Error('Expected wallet instructions');
-		resumed.instructions.amount = '1';
+		if (resumed.state !== 'pay') throw new Error('Expected pay state');
+		resumed.payment.methodId = 'EDITED';
 		expect(await provider.status(order.orderToken)).toEqual(pay);
 	});
 
 	it('shows review after settlement and keeps it in place on every later refresh', async () => {
-		const review = { ...order, state: 'review' };
 		const { provider, onState } = client(settled, review, settled, checking, choose, pay, review);
 		const refresh = () => provider.status(order.orderToken);
 		expect(await refresh()).toEqual(settled);
@@ -347,16 +351,8 @@ describe('BTCPay Server checkout', () => {
 		},
 	);
 
-	it.each([
-		{ methodId: 'OTHER' },
-		{ currency: 'LTC' },
-		{ network: 'Lightning' },
-		{ assetId: 'new_contract' },
-	])('rejects a substituted method %j', async (change) => {
-		const { provider, onState } = client(choose, {
-			...pay,
-			instructions: { ...instructions, uri: undefined, ...change },
-		});
+	it('rejects a pay state for a different method than the one selected', async () => {
+		const { provider, onState } = client(choose, tokenPay);
 		await provider.create('book');
 		await expect(provider.selectMethod(order.orderToken, bitcoin.methodId)).rejects.toThrow(
 			'METHOD_MISMATCH',
@@ -381,7 +377,8 @@ describe('BTCPay Server checkout', () => {
 	});
 
 	it.each([
-		{ version: 2 },
+		{ version: 1 },
+		{ version: undefined },
 		{ amount: 24 },
 		{ state: 'unknown' },
 		{ orderToken: '' },
@@ -390,21 +387,6 @@ describe('BTCPay Server checkout', () => {
 		const { provider, onState } = client({ ...choose, ...change });
 		await expect(provider.create('book')).rejects.toThrow();
 		expect(onState).not.toHaveBeenCalled();
-	});
-
-	it.each([
-		{ expiresAt: 0 },
-		{ uri: 'https://example.test' },
-		{ amount: '0.1' },
-		{ destination: 'mismatch' },
-	])('rejects an invalid or expired wallet quote %j', async (change) => {
-		const { provider, onState } = client(choose, {
-			...pay,
-			instructions: { ...instructions, ...change },
-		});
-		await provider.create('book');
-		await expect(provider.selectMethod(order.orderToken, bitcoin.methodId)).rejects.toThrow();
-		expect(onState).toHaveBeenCalledOnce();
 	});
 
 	it('requires an explicit renderer before starting a checkout', () => {
@@ -424,9 +406,46 @@ describe('BTCPay Server checkout', () => {
 		'javascript:alert(1)',
 		'http://shop.test',
 		'https://user:secret@shop.test',
+		'https://shop.test/path#frag',
 	])('refuses unsafe endpoints (%s)', (checkoutEndpoint) => {
 		const { config } = client();
-		expect(() => createBTCPayServerProvider({ ...config, checkoutEndpoint })).toThrow();
+		expect(() => createBTCPayServerProvider({ ...config, checkoutEndpoint })).toThrow(
+			'INVALID_ENDPOINT',
+		);
+	});
+
+	it('refuses an endpoint that is not a string', () => {
+		const { config } = client();
+		const endpoint = 5 as unknown as string;
+		expect(() => createBTCPayServerProvider({ ...config, checkoutEndpoint: endpoint })).toThrow(
+			'INVALID_ENDPOINT',
+		);
+	});
+
+	it.each(['https://shop.test/api/checkout', 'http://127.0.0.1:8787/api', 'http://localhost/api'])(
+		'accepts the endpoint %s',
+		async (endpoint) => {
+			const { config, fetcher } = client(choose);
+			const provider = createBTCPayServerProvider({ ...config, checkoutEndpoint: endpoint });
+			await provider.create('book');
+			expect(fetcher.mock.calls[0][0]).toBe(new URL(endpoint).href);
+		},
+	);
+
+	it('resolves a relative endpoint against the page origin when there is one', async () => {
+		vi.stubGlobal('location', { origin: 'https://shop.test' });
+		const { config, fetcher } = client(choose);
+		const provider = createBTCPayServerProvider(config);
+		await provider.create('book');
+		expect(fetcher.mock.calls[0][0]).toBe('https://shop.test/api/checkout/btcpayserver');
+	});
+
+	it('uses the global fetch when no fetcher is given', async () => {
+		const spy = vi.fn(async () => Response.json(choose));
+		vi.stubGlobal('fetch', spy);
+		const provider = createBTCPayServerProvider({ checkoutEndpoint, retryKey, onState: vi.fn() });
+		expect(await provider.create('book')).toEqual(choose);
+		expect(spy).toHaveBeenCalledOnce();
 	});
 
 	it('validates input identifiers before sending requests', async () => {
@@ -454,4 +473,175 @@ describe('BTCPay Server checkout', () => {
 			expect(onState).not.toHaveBeenCalled();
 		},
 	);
+});
+
+describe('BTCPay pay link and checkout contract', () => {
+	const valid = { methodId: 'BTC-CHAIN', url: link, expiresAt: 1_800_000_000_000 };
+
+	async function chosen(payment: unknown) {
+		const { provider, onState, fetcher } = client(choose, { ...order, state: 'pay', payment });
+		await provider.create('book');
+		return {
+			onState,
+			fetcher,
+			select: () => provider.selectMethod(order.orderToken, bitcoin.methodId),
+		};
+	}
+
+	async function refusedBy(payment: unknown, code: string) {
+		const { select, onState } = await chosen(payment);
+		await expect(select()).rejects.toThrow(code);
+		expect(onState).toHaveBeenCalledTimes(1);
+	}
+
+	it('keeps only the method, link and expiry of a valid pay link', async () => {
+		const { select, onState } = await chosen({ ...valid, secret: 'x' });
+		expect(await select()).toEqual({ ...order, state: 'pay', payment: valid });
+		expect(onState).toHaveBeenLastCalledWith({ ...order, state: 'pay', payment: valid });
+		const loopback = { ...valid, url: 'http://127.0.0.1:8080/i/invoice_1-A' };
+		const local = await chosen(loopback);
+		expect(await local.select()).toMatchObject({ payment: loopback });
+	});
+
+	it.each([
+		['a non-loopback http scheme', 'http://pay.example.test/i/invoice123'],
+		['localhost over http', 'http://localhost/i/invoice123'],
+		['an IPv6 loopback over http', 'http://[::1]/i/invoice123'],
+		['another scheme', 'ftp://pay.example.test/i/invoice123'],
+		['a script scheme', 'javascript:alert(1)'],
+		['a query string', link + '?view=modal'],
+		['an empty query string', link + '?'],
+		['an empty hash', link + '#'],
+		['a hash', link + '#top'],
+		['a username', 'https://user@pay.example.test/i/invoice123'],
+		['a password', 'https://user:pw@pay.example.test/i/invoice123'],
+		['the wrong path', 'https://pay.example.test/pay/invoice123'],
+		['no invoice id', 'https://pay.example.test/i/'],
+		['a nested path', 'https://pay.example.test/i/invoice123/extra'],
+		['a trailing slash', link + '/'],
+		['an invalid invoice id', 'https://pay.example.test/i/invoice%20123'],
+		['an uppercase host that normalizes', 'HTTPS://PAY.example.test/i/invoice123'],
+		['text that is not a URL', 'not a url'],
+		['a number', 123],
+		['an over-long link', 'https://pay.example.test/i/' + 'a'.repeat(600)],
+	])('rejects a pay link with %s', async (_name, url) => {
+		await refusedBy({ ...valid, url }, 'INVALID_CHECKOUT_LINK');
+		expect(() => paymentFrameUrl({ ...valid, url } as never)).toThrow('INVALID_CHECKOUT_LINK');
+	});
+
+	it.each([0, -5, 1.5, '1800000000000', Number.NaN, Number.MAX_SAFE_INTEGER + 1, null, undefined])(
+		'rejects the expiry %s',
+		async (value) => {
+			await refusedBy({ ...valid, expiresAt: value }, 'INVALID_EXPIRY');
+			expect(() => paymentFrameUrl({ ...valid, expiresAt: value } as never)).toThrow(
+				'INVALID_EXPIRY',
+			);
+		},
+	);
+
+	it('rejects a bad method id and a payment that is not an object', async () => {
+		await refusedBy({ ...valid, methodId: 'a b' }, 'INVALID_ID');
+		await refusedBy(null, 'INVALID_RESPONSE');
+		await refusedBy([valid], 'INVALID_RESPONSE');
+		expect(() => paymentFrameUrl({ ...valid, methodId: 'a b' })).toThrow('INVALID_ID');
+		expect(() => paymentFrameUrl(null as never)).toThrow('INVALID_RESPONSE');
+		expect(() => paymentFrameUrl([valid] as never)).toThrow('INVALID_RESPONSE');
+	});
+
+	it('builds the modal frame address from the link and the method', () => {
+		expect(paymentFrameUrl({ ...valid, methodId: 'BTC-CHAIN' })).toBe(
+			'https://pay.example.test/i/invoice123?view=modal&paymentMethodId=BTC-CHAIN',
+		);
+		expect(paymentFrameUrl({ ...valid, methodId: 'USDC_Plugin-2' })).toBe(
+			'https://pay.example.test/i/invoice123?view=modal&paymentMethodId=USDC_Plugin-2',
+		);
+		expect(paymentFrameUrl({ ...valid, url: 'http://127.0.0.1:9/i/x' })).toBe(
+			'http://127.0.0.1:9/i/x?view=modal&paymentMethodId=BTC-CHAIN',
+		);
+	});
+
+	it('refuses to build a frame address from an unsafe link', () => {
+		expect(() => paymentFrameUrl({ ...valid, url: 'http://evil.example.test/i/x' })).toThrow(
+			'INVALID_CHECKOUT_LINK',
+		);
+		expect(() => paymentFrameUrl({ ...valid, url: link + '?x=1' })).toThrow(
+			'INVALID_CHECKOUT_LINK',
+		);
+	});
+
+	it('parses every state and drops unknown fields', async () => {
+		const offered = client({ ...choose, extra: 1 }, { ...pay, extra: 1 });
+		expect(await offered.provider.create('book')).toEqual(choose);
+		expect(await offered.provider.selectMethod(order.orderToken, bitcoin.methodId)).toEqual(pay);
+		expect(offered.onState.mock.calls.map(([view]) => view)).toEqual([choose, pay]);
+		for (const state of ['checking', 'review', 'expired', 'settled']) {
+			const { provider } = client({ ...order, state, extra: 1 });
+			expect(await provider.create('book')).toEqual({ ...order, state });
+		}
+	});
+
+	it.each([
+		['a method list that is empty', { ...choose, methods: [] }, 'INVALID_METHODS'],
+		['methods that are not a list', { ...choose, methods: 'BTC' }, 'INVALID_METHODS'],
+		[
+			'more than 100 methods',
+			{
+				...choose,
+				methods: Array.from({ length: 101 }, (_, i) => ({ ...bitcoin, methodId: 'M' + i })),
+			},
+			'INVALID_METHODS',
+		],
+		[
+			'methods that differ only by case',
+			{ ...choose, methods: [bitcoin, { ...bitcoin, methodId: 'btc-chain' }] },
+			'DUPLICATE_METHOD',
+		],
+		[
+			'a bad network name',
+			{ ...choose, methods: [{ ...bitcoin, network: '!bad' }] },
+			'INVALID_NETWORK',
+		],
+		[
+			'a bad asset id',
+			{ ...choose, methods: [{ ...bitcoin, assetId: 'bad asset' }] },
+			'INVALID_ASSET',
+		],
+		[
+			'a bad currency',
+			{ ...choose, methods: [{ ...bitcoin, currency: '$$' }] },
+			'INVALID_CURRENCY',
+		],
+		['a missing pay link', { ...pay, payment: undefined }, 'INVALID_RESPONSE'],
+		['an unknown state', { ...order, state: 'instructions' }, 'INVALID_STATE'],
+		['an old version', { ...choose, version: 1 }, 'UNSUPPORTED_VERSION'],
+		['a zero amount', { ...choose, amount: '0' }, 'INVALID_AMOUNT'],
+		['a non-object', 'text', 'INVALID_RESPONSE'],
+	])('rejects %s', async (_name, value, code) => {
+		const { provider, onState } = client(value);
+		await expect(provider.create('book')).rejects.toThrow(code);
+		expect(onState).not.toHaveBeenCalled();
+	});
+
+	it('accepts a method with an asset id', async () => {
+		const { provider } = client(choose);
+		expect(await provider.create('book')).toMatchObject({ methods: [bitcoin, token] });
+	});
+
+	it.each([
+		['more than thirty decimals', '0.0000000000000000000000000000001'],
+		['a negative number', '-1'],
+		['an exponent', '1e3'],
+		['a leading zero', '01'],
+		['more than twenty-nine whole digits', '1' + '0'.repeat(29)],
+		['a number instead of text', 24],
+	])('rejects an amount with %s', async (_name, amount) => {
+		const { provider } = client({ ...choose, amount });
+		await expect(provider.create('book')).rejects.toThrow('INVALID_AMOUNT');
+	});
+
+	it('accepts the smallest amount with thirty decimals', async () => {
+		const amount = '0.000000000000000000000000000001';
+		const { provider } = client({ ...choose, amount });
+		expect(await provider.create('book')).toMatchObject({ amount });
+	});
 });

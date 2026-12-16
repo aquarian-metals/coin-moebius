@@ -2,7 +2,8 @@ import type { PaymentProvider } from '@aquarian-metals/coin-moebius-core';
 import { ensure, eventAmount, identifier, parseCheckout } from './contract.js';
 import type { BTCPayCheckout, BTCPayMethod } from './contract.js';
 
-export type { BTCPayCheckout, BTCPayInstructions, BTCPayMethod } from './contract.js';
+export { paymentFrameUrl } from './contract.js';
+export type { BTCPayCheckout, BTCPayMethod, BTCPayPayment } from './contract.js';
 
 export interface BTCPayServerProviderConfig {
 	checkoutEndpoint: string;
@@ -54,19 +55,9 @@ function validateUpdate(previous: BTCPayCheckout, next: BTCPayCheckout) {
 		ensure(next.state === 'settled' || next.state === 'review', 'STATE_REGRESSION');
 	}
 	if (previous.state === 'review') ensure(next.state === 'review', 'STATE_REGRESSION');
-	if (next.state === 'choose' || next.state === 'instructions') {
-		ensure(previous.state === 'choose' || previous.state === 'instructions', 'STATE_REGRESSION');
+	if (next.state === 'choose' || next.state === 'pay') {
+		ensure(previous.state === 'choose' || previous.state === 'pay', 'STATE_REGRESSION');
 	}
-}
-
-function checkMethod(expected: BTCPayMethod, actual: BTCPayMethod) {
-	ensure(
-		expected.methodId === actual.methodId &&
-			expected.currency === actual.currency &&
-			expected.network === actual.network &&
-			expected.assetId === actual.assetId,
-		'METHOD_MISMATCH',
-	);
 }
 
 export function createBTCPayServerProvider(
@@ -77,11 +68,11 @@ export function createBTCPayServerProvider(
 	const endpoint = checkoutUrl(config.checkoutEndpoint);
 	const retryKey = identifier(config.retryKey);
 	const routeId = config.routeId === undefined ? undefined : identifier(config.routeId);
-	const quotes = new Map<string, string>();
 	let product: string | undefined;
 	let order: BTCPayCheckout | undefined;
 	let methods: BTCPayMethod[] = [];
 	let uncertainSelection: BTCPayMethod | undefined;
+	let link: string | undefined;
 	let busy = false;
 
 	async function request(action: Action, selection?: BTCPayMethod) {
@@ -90,7 +81,7 @@ export function createBTCPayServerProvider(
 			response = await fetcher(endpoint, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ version: 1, ...action }),
+				body: JSON.stringify({ version: 2, ...action }),
 				cache: 'no-store',
 				referrerPolicy: 'no-referrer',
 				redirect: 'error',
@@ -131,21 +122,16 @@ export function createBTCPayServerProvider(
 			if (action.action !== 'create')
 				ensure(next.orderToken === action.orderToken, 'ORDER_MISMATCH');
 			if (order) validateUpdate(order, next);
-			if (next.state === 'instructions') {
-				const previous = order?.state === 'instructions' ? order.instructions : undefined;
-				const expected =
-					selected ??
-					(previous?.methodId === next.instructions.methodId ? previous : uncertainSelection);
-				if (expected) checkMethod(expected, next.instructions);
+			if (next.state === 'pay') {
+				const previous = order?.state === 'pay' ? order.payment.methodId : undefined;
+				const expected = selected?.methodId ?? previous ?? uncertainSelection?.methodId;
+				if (expected) ensure(expected === next.payment.methodId, 'METHOD_MISMATCH');
 				else ensure(!order, 'METHOD_MISMATCH');
-				const methodId = next.instructions.methodId.toUpperCase();
-				const quote = JSON.stringify(next.instructions);
-				const original = quotes.get(methodId);
-				if (original === undefined) quotes.set(methodId, quote);
-				else ensure(quote === original, 'QUOTE_CHANGED');
+				ensure(link === undefined || link === next.payment.url, 'CHECKOUT_LINK_CHANGED');
+				link = next.payment.url;
 			}
 			if (next.state === 'choose') methods = next.methods;
-			else if (next.state !== 'instructions') methods = [];
+			else if (next.state !== 'pay') methods = [];
 			uncertainSelection = undefined;
 			order = next;
 		} finally {
