@@ -81,7 +81,7 @@ export function createBTCPayServerProvider(
 			response = await fetcher(endpoint, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ version: 2, ...action }),
+				body: JSON.stringify({ version: 1, ...action }),
 				cache: 'no-store',
 				referrerPolicy: 'no-referrer',
 				redirect: 'error',

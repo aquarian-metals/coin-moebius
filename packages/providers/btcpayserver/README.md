@@ -58,7 +58,7 @@ requests only the methods in `routes`, and the buyer sees a method only when the
 
 ## Handle checkout requests
 
-Serve a JSON POST endpoint at `/api/checkout/btcpayserver`. Validate `version: 2`, the buyer’s session and each action.
+Serve a JSON POST endpoint at `/api/checkout/btcpayserver`. Validate `version: 1`, the buyer’s session and each action.
 Return the SDK result as JSON with `Cache-Control: no-store`.
 
 | Action   | What your endpoint does                                                                                                                                                                                                               |

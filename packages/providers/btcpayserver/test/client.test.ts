@@ -4,7 +4,7 @@ import { createBTCPayServerProvider, paymentFrameUrl } from '../src/index.js';
 import type { BTCPayCheckout, BTCPayServerProviderConfig } from '../src/index.js';
 
 const order = {
-	version: 2,
+	version: 1,
 	orderToken: 'buyer_token',
 	orderId: 'public_order_id',
 	amount: '24.00',
@@ -174,10 +174,10 @@ describe('BTCPay Server checkout', () => {
 		expect(onSuccess).not.toHaveBeenCalled();
 		expect(onState.mock.calls.map(([state]) => state)).toEqual([choose, pay, checking, settled]);
 		expect(requests()).toEqual([
-			{ version: 2, action: 'create', productId: 'book', retryKey },
-			{ version: 2, action: 'select', orderToken: order.orderToken, methodId: bitcoin.methodId },
-			{ version: 2, action: 'status', orderToken: order.orderToken },
-			{ version: 2, action: 'status', orderToken: order.orderToken },
+			{ version: 1, action: 'create', productId: 'book', retryKey },
+			{ version: 1, action: 'select', orderToken: order.orderToken, methodId: bitcoin.methodId },
+			{ version: 1, action: 'status', orderToken: order.orderToken },
+			{ version: 1, action: 'status', orderToken: order.orderToken },
 		]);
 		for (const [url, init] of fetcher.mock.calls) {
 			expect(url).toBe(checkoutEndpoint);
@@ -201,7 +201,7 @@ describe('BTCPay Server checkout', () => {
 		expect(await provider.create('book')).toEqual(choose);
 		expect(await provider.create('book')).toEqual(checking);
 		const create = {
-			version: 2,
+			version: 1,
 			action: 'create',
 			productId: 'book',
 			retryKey,
@@ -210,7 +210,7 @@ describe('BTCPay Server checkout', () => {
 		expect(requests()).toEqual([
 			create,
 			create,
-			{ version: 2, action: 'status', orderToken: order.orderToken },
+			{ version: 1, action: 'status', orderToken: order.orderToken },
 		]);
 	});
 
@@ -377,7 +377,7 @@ describe('BTCPay Server checkout', () => {
 	});
 
 	it.each([
-		{ version: 1 },
+		{ version: 2 },
 		{ version: undefined },
 		{ amount: 24 },
 		{ state: 'unknown' },
@@ -613,7 +613,7 @@ describe('BTCPay pay link and checkout contract', () => {
 		],
 		['a missing pay link', { ...pay, payment: undefined }, 'INVALID_RESPONSE'],
 		['an unknown state', { ...order, state: 'instructions' }, 'INVALID_STATE'],
-		['an old version', { ...choose, version: 1 }, 'UNSUPPORTED_VERSION'],
+		['another version', { ...choose, version: 2 }, 'UNSUPPORTED_VERSION'],
 		['a zero amount', { ...choose, amount: '0' }, 'INVALID_AMOUNT'],
 		['a non-object', 'text', 'INVALID_RESPONSE'],
 	])('rejects %s', async (_name, value, code) => {

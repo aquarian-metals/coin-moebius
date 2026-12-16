@@ -60,7 +60,7 @@ export function createBTCPayServer(config: BTCPayServerConfig) {
 	}
 
 	async function view(order: BTCPayOrder, selected?: string): Promise<BTCPayCheckout> {
-		const base = { version: 2 as const, ...termsFor(order) };
+		const base = { version: 1 as const, ...termsFor(order) };
 		if (order.observed === 'review' && !order.invoiceId) return { ...base, state: 'review' };
 		ensure(order.invoiceId && order.expiresAt, 'CREATE_UNRESOLVED');
 		let current = await snapshot(order);

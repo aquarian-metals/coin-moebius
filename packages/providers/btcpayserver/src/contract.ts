@@ -14,7 +14,7 @@ export interface BTCPayPayment {
 }
 
 export type BTCPayCheckout = {
-	version: 2;
+	version: 1;
 	orderId: string;
 	orderToken: string;
 	amount: string;
@@ -118,9 +118,9 @@ export function paymentFrameUrl(payment: BTCPayPayment): string {
 
 export function parseCheckout(value: unknown): BTCPayCheckout {
 	const data = record(value);
-	ensure(data.version === 2, 'UNSUPPORTED_VERSION');
+	ensure(data.version === 1, 'UNSUPPORTED_VERSION');
 	const base = {
-		version: 2 as const,
+		version: 1 as const,
 		orderToken: identifier(data.orderToken),
 		orderId: identifier(data.orderId),
 		amount: decimal(data.amount),

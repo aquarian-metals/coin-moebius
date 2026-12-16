@@ -165,7 +165,7 @@ describe('BTCPay server checkout', () => {
 		const result = await server.create(terms);
 		expect(result).toEqual({
 			...terms,
-			version: 2,
+			version: 1,
 			state: 'choose',
 			methods: [
 				{ methodId: 'BTC-CHAIN', currency: 'BTC', network: 'regtest' },
@@ -225,7 +225,7 @@ describe('BTCPay server checkout', () => {
 		const response = await select();
 		expect(response).toEqual({
 			...terms,
-			version: 2,
+			version: 1,
 			state: 'pay',
 			payment: { methodId: 'BTC-CHAIN', url: payUrl, expiresAt: (now + 900) * 1000 },
 		});
@@ -439,7 +439,7 @@ describe('BTCPay server checkout', () => {
 	it('shows review for an order held before any invoice exists', async () => {
 		const { seed, status, fetcher, server } = fixture();
 		await seed({ observed: 'review' });
-		expect(await status()).toEqual({ ...terms, version: 2, state: 'review' });
+		expect(await status()).toEqual({ ...terms, version: 1, state: 'review' });
 		expect((await server.recover(terms.orderId)).state).toBe('review');
 		expect(fetcher).not.toHaveBeenCalled();
 	});
@@ -875,7 +875,7 @@ describe('BTCPay payment state', () => {
 			const f = fixture();
 			await f.setup();
 			f.invoice.status = status;
-			expect(await f.select()).toEqual({ ...terms, version: 2, state });
+			expect(await f.select()).toEqual({ ...terms, version: 1, state });
 			f.invoice.status = 'New';
 			expect((await f.status()).state).toBe('review');
 			await expect(f.select('LTC-CHAIN')).resolves.toMatchObject({ state: 'review' });

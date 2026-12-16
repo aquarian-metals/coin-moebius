@@ -11,7 +11,7 @@ Each package has its own version. Only packages that change get a new release.
 - **The seller’s BTCPay checkout takes the payment.** Your checkout lists the coins the store accepts. When the buyer picks one, BTCPay’s checkout opens on that coin and shows the amount, the QR code and the wallet link.
 - **Every coin the store accepts works the same way.** A coin added by a BTCPay plugin needs no extra code. List its payment method ID in `routes`.
 - **Know which coin paid.** A settled order reports the payment method, the coin and the amount the buyer sent.
-- **Breaking changes.** Requests and replies use `version: 2`. The `instructions` state is now `pay` and carries the link to the BTCPay checkout. Routes take `methodId`, `network` and an optional `assetId` only. `server.inventory`, `createGrinExchange`, `decodeZanoDestination`, `verifyBeamAccess` and the Beam and Pirate Chain profiles are removed.
+- **Breaking changes.** The `instructions` state is now `pay` and carries the link to the BTCPay checkout. Routes take `methodId`, `network` and an optional `assetId` only. `server.inventory`, `createGrinExchange`, `decodeZanoDestination`, `verifyBeamAccess` and the Beam and Pirate Chain profiles are removed.
 - Coin Moebius 4.8.1 accepts BTCPay Server 2.0.0 for its `./btcpayserver` entry.
 
 ## BTCPay Server 1.1.0 — 2026-12-15
