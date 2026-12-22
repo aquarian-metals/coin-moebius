@@ -25,23 +25,23 @@ Static sites (JAMstack) are fast and cheap. But the second you want to accept mo
 
 Every provider is its own package. Install only what you need. Each package ships a browser entry plus a server-side webhook verifier under the `./server` subpath; a few also ship optional helpers under additional subpaths.
 
-| Provider                                                    | Package                                           | Surface                                                          |
-| ----------------------------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
-| Stripe                                                      | `@aquarian-metals/coin-moebius-stripe`            | Cards (Stripe Checkout)                                          |
-| PayPal                                                      | `@aquarian-metals/coin-moebius-paypal`            | PayPal Orders v2                                                 |
-| Authorize.Net                                               | `@aquarian-metals/coin-moebius-authorizenet`      | Cards (Accept Hosted)                                            |
-| Square (Block)                                              | `@aquarian-metals/coin-moebius-square`            | Cards (Payment Link)                                             |
-| Dodo Payments                                               | `@aquarian-metals/coin-moebius-dodopayments`      | Merchant of Record (cards + subscriptions, hosted checkout)      |
-| Coinbase Business                                           | `@aquarian-metals/coin-moebius-coinbase-business` | Crypto (Checkout API)                                            |
-| NOWPayments                                                 | `@aquarian-metals/coin-moebius-nowpayments`       | Crypto (200+ coins, hosted invoice)                              |
-| Cryptomus                                                   | `@aquarian-metals/coin-moebius-cryptomus`         | Crypto (geo-restricted in the US)                                |
-| Monero                                                      | `@aquarian-metals/coin-moebius-monero`            | Crypto (self-hosted node, no third-party gateway)                |
-| Zano                                                        | `@aquarian-metals/coin-moebius-zano`              | Crypto (self-hosted node; ZANO and Freedom Dollar)               |
-| [BTCPay Server](packages/providers/btcpayserver/README.md)  | `@aquarian-metals/coin-moebius-btcpayserver`      | Test one invoice with store-enabled payment methods              |
-| [Crypto Direct](packages/providers/crypto-direct/README.md) | `@aquarian-metals/coin-moebius-crypto-direct`     | Connect your own checkout and payment monitor on Bitcoin regtest |
-| Bitcoin                                                     | `@aquarian-metals/coin-moebius-bitcoin`           | Crypto (self-hosted node, no third-party gateway)                |
-| Bitcoin Cash                                                | `@aquarian-metals/coin-moebius-bitcoin-cash`      | Crypto (self-hosted node, no third-party gateway)                |
-| Manual / pay by mail                                        | `@aquarian-metals/coin-moebius-manual`            | Off-rail confirmations (cash, check, Goldbacks, anything)        |
+| Provider                                                    | Package                                           | Surface                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------- |
+| Stripe                                                      | `@aquarian-metals/coin-moebius-stripe`            | Cards (Stripe Checkout)                                     |
+| PayPal                                                      | `@aquarian-metals/coin-moebius-paypal`            | PayPal Orders v2                                            |
+| Authorize.Net                                               | `@aquarian-metals/coin-moebius-authorizenet`      | Cards (Accept Hosted)                                       |
+| Square (Block)                                              | `@aquarian-metals/coin-moebius-square`            | Cards (Payment Link)                                        |
+| Dodo Payments                                               | `@aquarian-metals/coin-moebius-dodopayments`      | Merchant of Record (cards + subscriptions, hosted checkout) |
+| Coinbase Business                                           | `@aquarian-metals/coin-moebius-coinbase-business` | Crypto (Checkout API)                                       |
+| NOWPayments                                                 | `@aquarian-metals/coin-moebius-nowpayments`       | Crypto (200+ coins, hosted invoice)                         |
+| Cryptomus                                                   | `@aquarian-metals/coin-moebius-cryptomus`         | Crypto (geo-restricted in the US)                           |
+| Monero                                                      | `@aquarian-metals/coin-moebius-monero`            | Crypto (self-hosted node, no third-party gateway)           |
+| Zano                                                        | `@aquarian-metals/coin-moebius-zano`              | Crypto (self-hosted node; ZANO and Freedom Dollar)          |
+| [BTCPay Server](packages/providers/btcpayserver/README.md)  | `@aquarian-metals/coin-moebius-btcpayserver`      | Test one invoice with store-enabled payment methods         |
+| [Crypto Direct](packages/providers/crypto-direct/README.md) | `@aquarian-metals/coin-moebius-crypto-direct`     | Connect your own Bitcoin checkout and payment monitor       |
+| Bitcoin                                                     | `@aquarian-metals/coin-moebius-bitcoin`           | Crypto (self-hosted node, no third-party gateway)           |
+| Bitcoin Cash                                                | `@aquarian-metals/coin-moebius-bitcoin-cash`      | Crypto (self-hosted node, no third-party gateway)           |
+| Manual / pay by mail                                        | `@aquarian-metals/coin-moebius-manual`            | Off-rail confirmations (cash, check, Goldbacks, anything)   |
 
 Two foundation packages back them:
 

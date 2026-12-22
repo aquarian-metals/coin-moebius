@@ -1,10 +1,12 @@
 # Crypto Direct
 
-Use your own checkout and payment monitor with the Coin Moebius payment manager. This provider currently supports native Bitcoin on private regtest only. Use disposable test coins. The integration works without a Coin Moebius Cloud account. It has no wallet, key generator, chain scanner or order database.
+Use your own Bitcoin checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
 
 ## Install the optional provider
 
-For local testing, install the packed builds of `@aquarian-metals/coin-moebius-crypto-direct` 1.0.0 and `@aquarian-metals/coin-moebius` 4.9.0 alongside Core 4.7.0. Use `@aquarian-metals/coin-moebius-server` 4.7.0 for the verifier registry. These versions describe the local build. Check npm availability before installing from the registry.
+Install `@aquarian-metals/coin-moebius-crypto-direct` 1.0.0 with `@aquarian-metals/coin-moebius` 4.9.0. The server example also uses `@aquarian-metals/coin-moebius-server` 4.7.0.
+
+Start with `regtest`, the default private network for disposable test coins. To take real Bitcoin payments, set `network: 'mainnet'` in both the browser provider and server verifier. Serve checkout over HTTPS and use separate signing secrets for each network.
 
 ## Browser
 
@@ -16,9 +18,10 @@ import { createCryptoDirectProvider } from '@aquarian-metals/coin-moebius/crypto
 
 const direct = createCryptoDirectProvider({
   checkoutEndpoint: '/api/checkout/crypto-direct',
+  network: 'regtest',
   retryKey: crypto.randomUUID(),
-  onInstructions({ amountText, address, uri, expiresAt }) {
-    document.querySelector('#amount')!.textContent = amountText + ' BTC on regtest';
+  onInstructions({ amountText, address, uri, expiresAt, network }) {
+    document.querySelector('#amount')!.textContent = amountText + ' BTC on ' + network;
     document.querySelector('#address')!.textContent = address;
     document.querySelector<HTMLAnchorElement>('#wallet')!.href = uri;
     document.querySelector('#expiry')!.textContent = new Date(expiresAt).toISOString();
@@ -28,15 +31,15 @@ const payments = createPaymentManager({ providers: [direct] });
 await payments.initiate({ productId: 'shirt', amount: 25, currency: 'USD' });
 ```
 
-The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` and `network` set to `regtest`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
+The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` and the selected `network`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
 
-| Field                   | Meaning                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `paymentId`             | Your unique payment reference                                                  |
-| `amount` and `currency` | The product price as a number and a three-letter uppercase currency code       |
-| `address`               | A fresh Bitcoin regtest native SegWit receiving address starting with `bcrt1q` |
-| `atomicAmount`          | Positive whole satoshis as decimal text, such as `"50000"`                     |
-| `expiresAt`             | The checkout deadline in Unix milliseconds                                     |
+| Field                   | Meaning                                                                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `paymentId`             | Your unique payment reference                                                                    |
+| `amount` and `currency` | The product price as a number and a three-letter uppercase currency code                         |
+| `address`               | A fresh native SegWit address for the selected network, `bcrt1q` on regtest or `bc1q` on mainnet |
+| `atomicAmount`          | Positive whole satoshis as decimal text, such as `"50000"`                                       |
+| `expiresAt`             | The checkout deadline in Unix milliseconds                                                       |
 
 Use letters, digits, periods, underscores, colons and hyphens for identifiers. Start with a letter or digit and use at most 128 characters. Extra fields fail validation. The provider builds the wallet link from the validated address and exact amount. Remove the payment prompt at expiry. The payment manager reports pending. A browser callback never authorizes delivery.
 
@@ -51,7 +54,7 @@ import { createVerifierRegistry } from '@aquarian-metals/coin-moebius-server';
 import { createCryptoDirectVerifier } from '@aquarian-metals/coin-moebius/crypto-direct/server';
 
 const registry = createVerifierRegistry();
-registry.register('crypto-direct', createCryptoDirectVerifier({ hmacSecret }));
+registry.register('crypto-direct', createCryptoDirectVerifier({ hmacSecret, network: 'regtest' }));
 const event = await registry.verify(await request.text(), request.headers, 'crypto-direct');
 ```
 

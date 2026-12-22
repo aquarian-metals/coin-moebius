@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { bech32 } from '@scure/base';
 import { createHmac } from 'node:crypto';
 import { createPaymentManager } from '@aquarian-metals/coin-moebius-core';
 import { createVerifierRegistry } from '@aquarian-metals/coin-moebius-server';
@@ -180,5 +181,76 @@ describe('Crypto Direct signed notifications', () => {
 		await expect(verify('{')).rejects.toThrow();
 		await expect(verify('null')).rejects.toThrow();
 		await expect(verify(JSON.stringify(paid), signature('{}'))).rejects.toThrow();
+	});
+});
+
+describe('Bitcoin network selection', () => {
+	const liveAddress = bech32.encode('bc', bech32.decode(address).words);
+	const live = { ...instructions, address: liveAddress, network: 'mainnet' } as const;
+	const checkoutEndpoint = 'https://shop.example/checkout';
+	it('only presents a matching native Bitcoin address after explicit selection', async () => {
+		const onInstructions = vi.fn(),
+			onError = vi.fn();
+		for (const reply of [
+			instructions,
+			{ ...live, address },
+			{ ...live, network: 'regtest' },
+			{ ...live, address: liveAddress.slice(0, -1) + '!' },
+			live,
+		]) {
+			const fetcher = vi.fn(async () => Response.json(reply));
+			const direct = createCryptoDirectProvider({
+				...config,
+				checkoutEndpoint,
+				network: 'mainnet',
+				fetcher,
+				onInstructions,
+			});
+			await direct.initiate(invoice, { onError, onSuccess: vi.fn() });
+			expect(fetcher).toHaveBeenCalledWith(
+				checkoutEndpoint,
+				expect.objectContaining({
+					body: JSON.stringify({
+						productId: 'shirt',
+						retryKey: 'attempt-1',
+						asset: 'BTC',
+						network: 'mainnet',
+					}),
+				}),
+			);
+		}
+		expect(onError).toHaveBeenCalledTimes(4);
+		expect(onInstructions).toHaveBeenCalledOnce();
+		expect(onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				network: 'mainnet',
+				address: liveAddress,
+				uri: 'bitcoin:' + liveAddress + '?amount=0.00050000',
+			}),
+		);
+		const sandbox = checkout(live);
+		await sandbox.manager.initiate(invoice);
+		expect(sandbox.error).toHaveBeenCalledOnce();
+		expect(() =>
+			createCryptoDirectProvider({
+				...config,
+				network: 'mainnet',
+				checkoutEndpoint: 'http://localhost:8787/pay',
+			}),
+		).toThrow();
+	});
+	it('binds the verifier to its own network even when test credentials coincide', async () => {
+		const real = createCryptoDirectVerifier({ hmacSecret: secret, network: 'mainnet' });
+		const test = createCryptoDirectVerifier({ hmacSecret: secret });
+		const notification = await signCryptoDirectNotification(
+			{ ...paid, network: 'mainnet' },
+			secret,
+		);
+		const example = await signCryptoDirectNotification(paid, secret);
+		await expect(real(notification.body, notification.headers)).resolves.toMatchObject({
+			metadata: { network: 'mainnet' },
+		});
+		await expect(test(notification.body, notification.headers)).rejects.toThrow();
+		await expect(real(example.body, example.headers)).rejects.toThrow();
 	});
 });

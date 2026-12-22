@@ -6,7 +6,7 @@ export interface CryptoDirectPayment {
 	amount: number;
 	currency: string;
 	asset: 'BTC';
-	network: 'regtest';
+	network: 'regtest' | 'mainnet';
 	atomicAmount: string;
 }
 
@@ -38,7 +38,7 @@ export function payment(value: unknown, fields: string[]) {
 	ensure(typeof amount === 'number' && amount > 0);
 	const minor = majorToMinorUnits(amount, currency);
 	ensure(Number.isSafeInteger(minor) && minorToMajorUnits(minor, currency) === amount);
-	ensure(asset === 'BTC' && network === 'regtest');
+	ensure(asset === 'BTC' && (network === 'regtest' || network === 'mainnet'));
 	ensure(
 		typeof atomicAmount === 'string' &&
 			/^[1-9][0-9]{0,15}$/.test(atomicAmount) &&

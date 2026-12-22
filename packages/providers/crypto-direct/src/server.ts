@@ -15,6 +15,7 @@ export interface CryptoDirectNotification extends CryptoDirectPayment {
 }
 
 export interface CryptoDirectVerifierConfig {
+	network?: CryptoDirectPayment['network'];
 	hmacSecret: string;
 }
 
@@ -79,7 +80,11 @@ export async function signCryptoDirectNotification(
 	return { body, headers: { 'x-crypto-direct-sig': await sign(body, hmacSecret) } };
 }
 
-export function createCryptoDirectVerifier({ hmacSecret }: CryptoDirectVerifierConfig) {
+export function createCryptoDirectVerifier({
+	hmacSecret,
+	network = 'regtest',
+}: CryptoDirectVerifierConfig) {
+	ensure(network === 'regtest' || network === 'mainnet');
 	credential(hmacSecret);
 	return async (rawBody: unknown, headers?: unknown): Promise<WebhookEvent> => {
 		try {
@@ -87,7 +92,9 @@ export function createCryptoDirectVerifier({ hmacSecret }: CryptoDirectVerifierC
 			const supplied = signature(headers);
 			ensure(typeof supplied === 'string' && /^[0-9a-f]{64}$/.test(supplied));
 			ensure(timingSafeStringEqual(await sign(rawBody, hmacSecret), supplied));
-			return event(JSON.parse(rawBody));
+			const result = event(JSON.parse(rawBody));
+			ensure(result.kind === 'payment' && result.metadata.network === network);
+			return result;
 		} catch {
 			throw new Error('Invalid Crypto Direct notification');
 		}

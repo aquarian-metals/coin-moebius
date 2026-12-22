@@ -13,6 +13,7 @@ export interface CryptoDirectInstructions extends CryptoDirectPayment {
 
 export interface CryptoDirectProviderConfig {
 	checkoutEndpoint: string;
+	network?: CryptoDirectPayment['network'];
 	retryKey: string;
 	onInstructions: (instructions: Readonly<CryptoDirectInstructions>) => void;
 	fetcher?: typeof fetch;
@@ -33,19 +34,25 @@ function checkoutUrl(endpoint: string) {
 	return url.href;
 }
 
-function instructions(value: unknown, retryKey: string): Readonly<CryptoDirectInstructions> {
+function instructions(
+	value: unknown,
+	retryKey: string,
+	network: CryptoDirectPayment['network'],
+): Readonly<CryptoDirectInstructions> {
 	const { terms, data } = payment(value, ['retryKey', 'address', 'expiresAt']);
 	const { address, expiresAt } = data;
 	ensure(
-		data.retryKey === retryKey &&
+		terms.network === network &&
+			data.retryKey === retryKey &&
 			typeof expiresAt === 'number' &&
 			Number.isSafeInteger(expiresAt) &&
 			expiresAt > Date.now(),
 	);
-	ensure(typeof address === 'string' && /^bcrt1q[a-z0-9]{38}$/.test(address));
+	const prefix = network === 'mainnet' ? 'bc' : 'bcrt';
+	ensure(typeof address === 'string' && /^(bc|bcrt)1q[a-z0-9]{38}$/.test(address));
 	const decoded = bech32.decode(address);
 	ensure(
-		decoded.prefix === 'bcrt' &&
+		decoded.prefix === prefix &&
 			decoded.words[0] === 0 &&
 			bech32.fromWords(decoded.words.slice(1)).length === 20,
 	);
@@ -58,6 +65,9 @@ function instructions(value: unknown, retryKey: string): Readonly<CryptoDirectIn
 export function createCryptoDirectProvider(config: CryptoDirectProviderConfig): PaymentProvider {
 	const endpoint = checkoutUrl(config.checkoutEndpoint);
 	const retryKey = identifier(config.retryKey);
+	const { network = 'regtest' } = config;
+	ensure(network === 'regtest' || network === 'mainnet');
+	if (network === 'mainnet') ensure(endpoint.startsWith('https://'));
 	const { onInstructions, fetcher = globalThis.fetch.bind(globalThis) } = config;
 	ensure(typeof onInstructions === 'function');
 	return {
@@ -73,10 +83,10 @@ export function createCryptoDirectProvider(config: CryptoDirectProviderConfig): 
 					cache: 'no-store',
 					signal: AbortSignal.timeout(30000),
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ productId, retryKey, asset: 'BTC', network: 'regtest' }),
+					body: JSON.stringify({ productId, retryKey, asset: 'BTC', network }),
 				});
 				ensure(response.ok);
-				const info = instructions(await response.json(), retryKey);
+				const info = instructions(await response.json(), retryKey, network);
 				ensure(
 					info.productId === productId && info.amount === amount && info.currency === currency,
 				);

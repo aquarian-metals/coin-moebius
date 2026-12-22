@@ -23,8 +23,7 @@ import {
  *
  * **Replay protection:** Authorize.Net does not include a signed timestamp
  * in the webhook delivery. A captured valid payload can be replayed
- * indefinitely. Callers MUST deduplicate by event id (the Cloud worker
- * does this via the `(provider, provider_event_id)` unique constraint).
+ * indefinitely. Callers MUST deduplicate by event id.
  *
  * Event mapping. `null` results mean the event was signed-verified but
  * does not correspond to a payment-status change consumers should record.
