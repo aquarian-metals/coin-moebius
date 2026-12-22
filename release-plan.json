@@ -8,10 +8,16 @@
 			"reason": "Hand the payment step to the seller's BTCPay checkout and remove the per-coin payment code."
 		},
 		{
+			"name": "@aquarian-metals/coin-moebius-crypto-direct",
+			"from": null,
+			"to": "1.0.0",
+			"reason": "Let developers show Crypto Direct payment instructions and verify signed updates from their own service."
+		},
+		{
 			"name": "@aquarian-metals/coin-moebius",
 			"from": "4.8.0",
-			"to": "4.8.1",
-			"reason": "Accept BTCPay Server 2.0.0 for the optional btcpayserver entry."
+			"to": "4.9.0",
+			"reason": "Add optional Crypto Direct browser and server imports and accept BTCPay Server 2.0.0."
 		}
 	]
 }

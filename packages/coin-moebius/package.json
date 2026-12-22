@@ -1,6 +1,6 @@
 {
 	"name": "@aquarian-metals/coin-moebius",
-	"version": "4.8.1",
+	"version": "4.9.0",
 	"description": "Headless payment router for static sites — friendly install name. Re-exports @aquarian-metals/coin-moebius-core.",
 	"keywords": [
 		"payments",
@@ -11,6 +11,7 @@
 		"bitcoin",
 		"bitcoin-cash",
 		"btcpayserver",
+		"crypto-direct",
 		"cryptomus",
 		"jamstack",
 		"static-site",
@@ -48,6 +49,14 @@
 			"types": "./dist/btcpayserver/server.d.ts",
 			"import": "./dist/btcpayserver/server.js"
 		},
+		"./crypto-direct": {
+			"types": "./dist/crypto-direct/index.d.ts",
+			"import": "./dist/crypto-direct/index.js"
+		},
+		"./crypto-direct/server": {
+			"types": "./dist/crypto-direct/server.d.ts",
+			"import": "./dist/crypto-direct/server.js"
+		},
 		"./package.json": "./package.json"
 	},
 	"scripts": {
@@ -63,16 +72,21 @@
 	},
 	"devDependencies": {
 		"@aquarian-metals/coin-moebius-btcpayserver": "^2.0.0",
-		"typescript": "~5.8.0"
+		"typescript": "~5.8.0",
+		"@aquarian-metals/coin-moebius-crypto-direct": "^1.0.0"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"peerDependencies": {
-		"@aquarian-metals/coin-moebius-btcpayserver": "^2.0.0"
+		"@aquarian-metals/coin-moebius-btcpayserver": "^2.0.0",
+		"@aquarian-metals/coin-moebius-crypto-direct": "^1.0.0"
 	},
 	"peerDependenciesMeta": {
 		"@aquarian-metals/coin-moebius-btcpayserver": {
+			"optional": true
+		},
+		"@aquarian-metals/coin-moebius-crypto-direct": {
 			"optional": true
 		}
 	}
