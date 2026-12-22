@@ -36,6 +36,10 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
+		"./direct": {
+			"types": "./dist/direct.d.ts",
+			"import": "./dist/direct.js"
+		},
 		"./server": {
 			"types": "./dist/server.d.ts",
 			"import": "./dist/server.js"
@@ -51,7 +55,9 @@
 		"node": "^22.24.0 || ^24.24.0 || >=26.15.0"
 	},
 	"dependencies": {
-		"@aquarian-metals/coin-moebius-core": "^4.7.0"
+		"@aquarian-metals/coin-moebius-core": "^4.7.0",
+		"@scure/base": "2.5.1",
+		"@scure/bip32": "2.5.0"
 	},
 	"devDependencies": {
 		"@aquarian-metals/coin-moebius-server": "^4.7.0",
