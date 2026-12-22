@@ -19,6 +19,7 @@
 		"packages/providers/manual",
 		"packages/providers/makepay",
 		"packages/providers/btcpayserver",
+		"packages/providers/crypto-direct",
 		"packages/providers/template",
 		"packages/coin-moebius",
 		"examples/static-site-demo"

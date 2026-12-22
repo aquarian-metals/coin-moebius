@@ -32,8 +32,7 @@ import {
  *
  * **Replay protection:** NOWPayments does not include a signed timestamp in
  * the IPN delivery. A captured valid payload can be replayed indefinitely.
- * Callers MUST deduplicate by `payment_id` (the Cloud worker does this via
- * the `(provider, provider_event_id)` unique constraint).
+ * Callers MUST deduplicate by `payment_id`.
  */
 
 import type { PaymentResult, WebhookEvent } from '@aquarian-metals/coin-moebius-core';

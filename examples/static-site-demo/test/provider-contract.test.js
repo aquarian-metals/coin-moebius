@@ -8,6 +8,7 @@ const verifiers = [
 	['bitcoin-cash', 'createBitcoinCashVerifier', 'hmacSecret'],
 	['btcpayserver', 'createBTCPayServerVerifier', 'webhookSecret'],
 	['coinbase-business', 'createCoinbaseBusinessVerifier', 'webhookSecret'],
+	['crypto-direct', 'createCryptoDirectVerifier', 'hmacSecret'],
 	['cryptomus', 'createCryptomusVerifier', 'paymentApiKey'],
 	['dodopayments', 'createDodoPaymentsVerifier', 'webhookSecret'],
 	['makepay', 'createMakepayVerifier', 'webhookSecret'],

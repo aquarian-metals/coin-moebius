@@ -64,4 +64,14 @@ describe('@aquarian-metals/coin-moebius re-export smoke test', () => {
 		expect(server.createBTCPayServerVerifier).toBe(verification.createBTCPayServerVerifier);
 		expect(client).not.toHaveProperty('createBTCPayServerVerifier');
 	});
+	it('keeps the optional Crypto Direct server entry out of checkout', async () => {
+		const client = await import('@aquarian-metals/coin-moebius/crypto-direct');
+		const server = await import('@aquarian-metals/coin-moebius/crypto-direct/server');
+		const provider = await import('@aquarian-metals/coin-moebius-crypto-direct');
+		const verifier = await import('@aquarian-metals/coin-moebius-crypto-direct/server');
+		expect(client.createCryptoDirectProvider).toBe(provider.createCryptoDirectProvider);
+		expect(server.createCryptoDirectVerifier).toBe(verifier.createCryptoDirectVerifier);
+		expect(client).not.toHaveProperty('signCryptoDirectNotification');
+		expect(client).not.toHaveProperty('createCryptoDirectVerifier');
+	});
 });

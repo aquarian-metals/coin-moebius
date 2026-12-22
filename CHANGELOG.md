@@ -6,13 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each package has its own version. Only packages that change get a new release.
 
-## BTCPay Server 2.0.0 and Coin Moebius 4.8.1 — 2026-12-16
+## Coin Moebius 4.9.0, Crypto Direct 1.0.0 and BTCPay Server 2.0.0 — 2026-12-22
 
-- **The seller’s BTCPay checkout takes the payment.** Your checkout lists the coins the store accepts. When the buyer picks one, BTCPay’s checkout opens on that coin and shows the amount, the QR code and the wallet link.
-- **Every coin the store accepts works the same way.** A coin added by a BTCPay plugin needs no extra code. List its payment method ID in `routes`.
-- **Know which coin paid.** A settled order reports the payment method, the coin and the amount the buyer sent.
-- **Breaking changes.** The `instructions` state is now `pay` and carries the link to the BTCPay checkout. Routes take `methodId`, `network` and an optional `assetId` only. `server.inventory`, `createGrinExchange`, `decodeZanoDestination`, `verifyBeamAccess` and the Beam and Pirate Chain profiles are removed.
-- Coin Moebius 4.8.1 accepts BTCPay Server 2.0.0 for its `./btcpayserver` entry.
+### Crypto Direct
+
+- Connect your own Bitcoin checkout and payment monitor. The browser shows the exact BTC amount, address and wallet link. Your server can verify signed payment updates.
+- Private Bitcoin testing is the default. To accept real Bitcoin, choose `mainnet` in both the checkout and the verifier. Each checks that the payment uses the selected network.
+- Install `@aquarian-metals/coin-moebius-crypto-direct` to use the optional provider. Coin Moebius 4.9.0 adds `./crypto-direct` and `./crypto-direct/server`. Your service still checks the order and decides when to deliver.
+
+### BTCPay Server
+
+- Buyers choose a coin and open the seller’s BTCPay checkout for the amount, QR code and wallet link. Add a plugin coin by listing its payment method ID in `routes`.
+- A settled order reports the payment method, coin and amount paid.
+- **Breaking changes.** The `instructions` state becomes `pay` and includes the BTCPay checkout link. Routes now take only `methodId`, `network` and an optional `assetId`. This release removes `server.inventory`, `createGrinExchange`, `decodeZanoDestination`, `verifyBeamAccess` and the Beam and Pirate Chain profiles.
+- Coin Moebius 4.9.0 accepts BTCPay Server 2.0.0 through `./btcpayserver`.
 
 ## BTCPay Server 1.1.0 — 2026-12-15
 
