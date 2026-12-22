@@ -2,64 +2,10 @@
 
 Self-hosted Bitcoin provider for **[Coin Moebius](https://github.com/aquarian-metals/coin-moebius)**. No custodial third-party gateway, no API keys to a payment processor, no merchant-tax-form-collecting middleman. The merchant runs `bitcoind`, this package supplies everything else.
 
-The package has three entries.
+Two entries in one package:
 
 - `@aquarian-metals/coin-moebius-bitcoin` — **browser** entry. Modal-rendering provider that posts to your own checkout endpoint and shows the buyer a fresh Bitcoin address, the exact amount, and a `bitcoin:` link.
 - `@aquarian-metals/coin-moebius-bitcoin/server` — **server** entry. `createBitcoinCreator` (mints a labeled address per checkout), `createBitcoinVerifier` (validates indexer webhooks), `createBitcoinIndexer` (the long-running chain watcher). **Never import this from browser code.**
-- `@aquarian-metals/coin-moebius-bitcoin/direct` is a separate server entry for Crypto Direct tests on a private Bitcoin Core regtest network. It reads a saved order without asking a seller to run a node.
-
-## Crypto Direct on Bitcoin regtest
-
-Use the local Core and Bitcoin packages from the same build. This entry is unreleased. Never import it in browser code. The standalone setup tool handles account creation. Neither the SDK nor checkout needs a recovery phrase or spending key.
-
-### Reserve an address
-
-After the buyer picks Bitcoin, load the receiving record that the seller approved for this store in Test mode. Both manual entry and setup must supply exactly `{ version: 1, network: 'regtest', asset: 'BTC', format: 'p2wpkh', receive }`. The `receive` field holds the public receiving branch for `m/84'/1'/0'/0`. The SDK checks a canonical public `tpub` at depth 4 and child 0. Those fields alone cannot prove the earlier path, ownership or consent. Keep the branch private because it reveals other receiving addresses.
-
-```ts
-import { deriveBitcoinDirectAddress, readBitcoinDirectPayment } from '@aquarian-metals/coin-moebius-bitcoin/direct';
-import type { CryptoDirectPaymentRequest } from '@aquarian-metals/coin-moebius-core';
-
-const receiveIndex = 20;
-const payment: CryptoDirectPaymentRequest = {
-  version: 1,
-  mode: 'test',
-  storeId: 'proj_A0123456789bcdef',
-  orderId: 'ord_A0123456789bcdef',
-  paymentId: 'cd_btc_A0123456789bcdef',
-  walletVersion: 3,
-  network: 'regtest',
-  asset: 'BTC',
-  format: 'p2wpkh',
-  receiveIndex,
-  address: deriveBitcoinDirectAddress(receiving, receiveIndex),
-  atomicAmount: '50000',
-  expiresAt: nowMs() + 900_000,
-};
-```
-
-The example assumes a reserved index and a trusted server clock. Use the prefixes shown with 16 random URL-safe characters each. Store the amount as a positive whole number of satoshis in decimal text without leading zeros. The maximum is 2,100,000,000,000,000 satoshis. Use a positive integer wallet version, a zero-based index below 2³¹ and a 13-digit Unix time in milliseconds.
-
-Your server must reserve the index and save the full request together before showing a destination. Prevent reuse across stores sharing a branch. Keep the saved order and its original wallet version across retries, key changes and expiry. Never assign a shown address to another order.
-
-### Read an order
-
-Start with an authorized server lookup. Ignore shopper-supplied order details, payment links and addresses.
-
-```ts
-const { storeId, orderId, paymentId, mode } = payment;
-const result = await readBitcoinDirectPayment(
-  { storeId, orderId, paymentId, mode },
-  { nowMs, loadPayment, loadWallet },
-);
-```
-
-- `loadPayment` looks up the saved request by all four authorized fields. `loadWallet` looks up the exact historical version and returns only `{ storeId, mode, walletVersion, receiving }`. Both return promises. The SDK derives the address again and compares it with the saved address.
-- `nowMs` reads a trusted server clock in milliseconds. Keep time monotonic across requests and store expiry decisions. The SDK checks time before and after both reads. It keeps no state between calls.
-- Only send `result.checkout` to the buyer while the order is pending. In this example its link is `bitcoin:<address>?amount=0.0005`. Use `atomicAmount` for exact values. The existing Bitcoin renderer also expects the numeric display field `btcAmount`.
-- At or after expiry, `result.status` is `expired` and `result.checkout` is null. Keep `result.payment` on the server for matching late deposits. An issued link can still be paid. Neither result proves receipt or authorizes delivery.
-
-An invalid branch or index throws `INVALID_BITCOIN_DIRECT_RECEIVING` during derivation. A failed read, wrong binding, invalid clock or malformed record throws `INVALID_BITCOIN_DIRECT_PAYMENT`. Stop checkout and investigate without logging the input. Only native BTC on regtest in Test mode is accepted. Live mode, tokens, other chains, extra fields and unknown versions are refused.
 
 ## Why a self-hosted Bitcoin provider
 
@@ -78,7 +24,7 @@ The trade-off is operational: you (or your VPS) run a Bitcoin node. This package
 npm install @aquarian-metals/coin-moebius-bitcoin
 ```
 
-The server entry uses Web Crypto (`crypto.subtle`) for HMAC and `fetch` for the node's JSON-RPC — works in up-to-date Node 22, 24 or 26, Cloudflare Workers, Deno, and Bun. Only the separate `/direct` entry imports the Scure libraries.
+The server entry uses Web Crypto (`crypto.subtle`) for HMAC and `fetch` for the node's JSON-RPC — works in up-to-date Node 22, 24 or 26, Cloudflare Workers, Deno, and Bun. No additional dependency.
 
 ## Use — browser
 

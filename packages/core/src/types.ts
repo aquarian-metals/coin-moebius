@@ -16,38 +16,6 @@
  */
 export type PaymentStatus = 'success' | 'pending' | 'failed' | 'refunded' | 'disputed' | 'partial';
 
-export interface CryptoDirectPaymentScope {
-	readonly storeId: string;
-	readonly mode: 'test';
-	readonly orderId: string;
-	readonly paymentId: string;
-}
-
-export interface CryptoDirectPaymentRequest extends CryptoDirectPaymentScope {
-	readonly version: 1;
-	readonly network: 'regtest';
-	readonly asset: 'BTC';
-	readonly format: 'p2wpkh';
-	readonly walletVersion: number;
-	readonly receiveIndex: number;
-	readonly address: string;
-	readonly atomicAmount: string;
-	readonly expiresAt: number;
-}
-
-export type CryptoDirectCheckout = Pick<
-	CryptoDirectPaymentRequest,
-	'version' | 'mode' | 'network' | 'asset' | 'paymentId' | 'address' | 'atomicAmount' | 'expiresAt'
-> & {
-	readonly btcAmount: number;
-	readonly uri: string;
-};
-
-export type CryptoDirectPaymentResult = { readonly payment: CryptoDirectPaymentRequest } & (
-	| { readonly status: 'pending'; readonly checkout: CryptoDirectCheckout }
-	| { readonly status: 'expired'; readonly checkout: null }
-);
-
 export interface PaymentResult {
 	status: PaymentStatus;
 	paymentId: string;

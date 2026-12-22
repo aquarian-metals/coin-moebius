@@ -2,10 +2,6 @@ import type { PaymentProvider, InitiateOptions, PaymentResult, PaymentStatus } f
 import type { WebhookEvent, SubscriptionEvent } from './types.js';
 
 export type {
-	CryptoDirectPaymentScope,
-	CryptoDirectPaymentRequest,
-	CryptoDirectCheckout,
-	CryptoDirectPaymentResult,
 	PaymentProvider,
 	InitiateOptions,
 	PaymentResult,
