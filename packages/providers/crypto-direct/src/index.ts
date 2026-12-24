@@ -1,8 +1,16 @@
 import type { PaymentProvider } from '@aquarian-metals/coin-moebius-core';
-import { bech32 } from '@scure/base';
-import { ensure, identifier, payment, type CryptoDirectPayment } from './contract.js';
+import { base58xmr, bech32 } from '@scure/base';
+import {
+	coins,
+	ensure,
+	identifier,
+	isAsset,
+	onNetwork,
+	payment,
+	type CryptoDirectPayment,
+} from './contract.js';
 
-export type { CryptoDirectPayment } from './contract.js';
+export type { CryptoDirectAsset, CryptoDirectNetwork, CryptoDirectPayment } from './contract.js';
 
 export interface CryptoDirectInstructions extends CryptoDirectPayment {
 	address: string;
@@ -13,6 +21,7 @@ export interface CryptoDirectInstructions extends CryptoDirectPayment {
 
 export interface CryptoDirectProviderConfig {
 	checkoutEndpoint: string;
+	asset?: CryptoDirectPayment['asset'];
 	network?: CryptoDirectPayment['network'];
 	retryKey: string;
 	onInstructions: (instructions: Readonly<CryptoDirectInstructions>) => void;
@@ -34,39 +43,59 @@ function checkoutUrl(endpoint: string) {
 	return url.href;
 }
 
+function bitcoinLink(address: string, amountText: string, network: CryptoDirectPayment['network']) {
+	ensure(/^(bc|bcrt)1q[a-z0-9]{38}$/.test(address));
+	const decoded = bech32.decode(address as `${string}1${string}`);
+	ensure(
+		decoded.prefix === (network === 'mainnet' ? 'bc' : 'bcrt') &&
+			decoded.words[0] === 0 &&
+			bech32.fromWords(decoded.words.slice(1)).length === 20,
+	);
+	return 'bitcoin:' + address + '?amount=' + amountText;
+}
+
+function moneroLink(address: string, amountText: string, network: CryptoDirectPayment['network']) {
+	ensure(/^[1-9A-HJ-NP-Za-km-z]{95}$/.test(address));
+	const decoded = base58xmr.decode(address);
+	ensure(
+		decoded.length === 69 &&
+			decoded[0] === (network === 'mainnet' ? 42 : 36) &&
+			base58xmr.encode(decoded) === address,
+	);
+	return 'monero:' + address + '?tx_amount=' + amountText;
+}
+
 function instructions(
 	value: unknown,
 	retryKey: string,
+	asset: CryptoDirectPayment['asset'],
 	network: CryptoDirectPayment['network'],
 ): Readonly<CryptoDirectInstructions> {
 	const { terms, data } = payment(value, ['retryKey', 'address', 'expiresAt']);
 	const { address, expiresAt } = data;
 	ensure(
-		terms.network === network &&
+		terms.asset === asset &&
+			terms.network === network &&
 			data.retryKey === retryKey &&
 			typeof expiresAt === 'number' &&
 			Number.isSafeInteger(expiresAt) &&
-			expiresAt > Date.now(),
+			expiresAt > Date.now() &&
+			typeof address === 'string',
 	);
-	const prefix = network === 'mainnet' ? 'bc' : 'bcrt';
-	ensure(typeof address === 'string' && /^(bc|bcrt)1q[a-z0-9]{38}$/.test(address));
-	const decoded = bech32.decode(address);
-	ensure(
-		decoded.prefix === prefix &&
-			decoded.words[0] === 0 &&
-			bech32.fromWords(decoded.words.slice(1)).length === 20,
-	);
-	const padded = terms.atomicAmount.padStart(9, '0');
-	const amountText = padded.slice(0, -8) + '.' + padded.slice(-8);
-	const uri = 'bitcoin:' + address + '?amount=' + amountText;
+	const { decimals } = coins[asset];
+	const padded = terms.atomicAmount.padStart(decimals + 1, '0');
+	const amountText = padded.slice(0, -decimals) + '.' + padded.slice(-decimals);
+	const uri = (asset === 'XMR' ? moneroLink : bitcoinLink)(address, amountText, network);
 	return Object.freeze({ ...terms, address, expiresAt, amountText, uri });
 }
 
 export function createCryptoDirectProvider(config: CryptoDirectProviderConfig): PaymentProvider {
 	const endpoint = checkoutUrl(config.checkoutEndpoint);
 	const retryKey = identifier(config.retryKey);
-	const { network = 'regtest' } = config;
-	ensure(network === 'regtest' || network === 'mainnet');
+	const { asset = 'BTC' } = config;
+	ensure(isAsset(asset));
+	const { network = coins[asset].networks[0] } = config;
+	ensure(onNetwork(asset, network));
 	if (network === 'mainnet') ensure(endpoint.startsWith('https://'));
 	const { onInstructions, fetcher = globalThis.fetch.bind(globalThis) } = config;
 	ensure(typeof onInstructions === 'function');
@@ -83,10 +112,10 @@ export function createCryptoDirectProvider(config: CryptoDirectProviderConfig): 
 					cache: 'no-store',
 					signal: AbortSignal.timeout(30000),
 					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({ productId, retryKey, asset: 'BTC', network }),
+					body: JSON.stringify({ productId, retryKey, asset, network }),
 				});
 				ensure(response.ok);
-				const info = instructions(await response.json(), retryKey, network);
+				const info = instructions(await response.json(), retryKey, asset, network);
 				ensure(
 					info.productId === productId && info.amount === amount && info.currency === currency,
 				);

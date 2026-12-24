@@ -1,17 +1,39 @@
 import { majorToMinorUnits, minorToMajorUnits } from '@aquarian-metals/coin-moebius-core';
 
+export const coins = {
+	BTC: { networks: ['regtest', 'mainnet'], decimals: 8 },
+	XMR: { networks: ['stagenet', 'mainnet'], decimals: 12 },
+} as const;
+export type CryptoDirectAsset = keyof typeof coins;
+export type CryptoDirectNetwork = (typeof coins)[CryptoDirectAsset]['networks'][number];
+
 export interface CryptoDirectPayment {
 	paymentId: string;
 	productId: string;
 	amount: number;
 	currency: string;
-	asset: 'BTC';
-	network: 'regtest' | 'mainnet';
+	asset: CryptoDirectAsset;
+	network: CryptoDirectNetwork;
 	atomicAmount: string;
 }
 
 export function ensure(ok: unknown): asserts ok {
 	if (!ok) throw new Error('Invalid Crypto Direct payment');
+}
+
+export function isAsset(value: unknown): value is CryptoDirectAsset {
+	return typeof value === 'string' && Object.hasOwn(coins, value);
+}
+
+export function isNetwork(value: unknown): value is CryptoDirectNetwork {
+	return Object.values(coins).some((coin) => coin.networks.some((network) => network === value));
+}
+
+export function onNetwork(
+	asset: CryptoDirectAsset,
+	network: unknown,
+): network is CryptoDirectNetwork {
+	return coins[asset].networks.some((supported) => supported === network);
 }
 
 export function identifier(value: unknown) {
@@ -38,7 +60,7 @@ export function payment(value: unknown, fields: string[]) {
 	ensure(typeof amount === 'number' && amount > 0);
 	const minor = majorToMinorUnits(amount, currency);
 	ensure(Number.isSafeInteger(minor) && minorToMajorUnits(minor, currency) === amount);
-	ensure(asset === 'BTC' && (network === 'regtest' || network === 'mainnet'));
+	ensure(isAsset(asset) && onNetwork(asset, network));
 	ensure(
 		typeof atomicAmount === 'string' &&
 			/^[1-9][0-9]{0,15}$/.test(atomicAmount) &&

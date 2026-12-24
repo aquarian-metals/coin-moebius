@@ -4,7 +4,7 @@ import {
 	timingSafeStringEqual,
 	type WebhookEvent,
 } from '@aquarian-metals/coin-moebius-core';
-import { ensure, payment, type CryptoDirectPayment } from './contract.js';
+import { ensure, isNetwork, payment, type CryptoDirectPayment } from './contract.js';
 
 export interface CryptoDirectNotification extends CryptoDirectPayment {
 	provider: 'crypto-direct';
@@ -84,7 +84,7 @@ export function createCryptoDirectVerifier({
 	hmacSecret,
 	network = 'regtest',
 }: CryptoDirectVerifierConfig) {
-	ensure(network === 'regtest' || network === 'mainnet');
+	ensure(isNetwork(network));
 	credential(hmacSecret);
 	return async (rawBody: unknown, headers?: unknown): Promise<WebhookEvent> => {
 		try {

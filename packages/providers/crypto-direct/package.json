@@ -1,6 +1,6 @@
 {
 	"name": "@aquarian-metals/coin-moebius-crypto-direct",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Crypto Direct checkout provider and signed payment notifications for independent Coin Moebius integrations.",
 	"keywords": [
 		"payments",
