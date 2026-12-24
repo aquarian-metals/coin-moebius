@@ -254,3 +254,132 @@ describe('Bitcoin network selection', () => {
 		await expect(real(example.body, example.headers)).rejects.toThrow();
 	});
 });
+
+describe('Monero checkout', () => {
+	const practice =
+		'74CPPhfymmkU3NN1VpFRndSukeyEb3Xpv8qZjjsoJZnTYpDYceuUTpog13D7qPxpviS7J29bSgSkR11hFFoXWk2yNb7yy2v';
+	const liveAddress =
+		'84QRUYawRNrU3NN1VpFRndSukeyEb3Xpv8qZjjsoJZnTYpDYceuUTpog13D7qPxpviS7J29bSgSkR11hFFoXWk2yNdsR9WF';
+	const mainAddress =
+		'42ey1afDFnn4886T7196doS9GPMzexD9gXpsZJDwVjeRVdFCSoHnv7KPbBeGpzJBzHRCAs9UxqeoyFQMYbqSWYTfJJQAWDm';
+	const monero = {
+		...instructions,
+		asset: 'XMR',
+		network: 'stagenet',
+		address: practice,
+		atomicAmount: '67340000000',
+	} as const;
+	const live = { ...monero, network: 'mainnet', address: liveAddress } as const;
+	const checkoutEndpoint = 'https://shop.example/checkout';
+
+	async function attempt(reply: unknown, network?: 'stagenet' | 'mainnet') {
+		const onInstructions = vi.fn(),
+			onError = vi.fn(),
+			onPending = vi.fn();
+		const fetcher = vi.fn(async () => Response.json(reply));
+		const direct = createCryptoDirectProvider({
+			...config,
+			checkoutEndpoint,
+			asset: 'XMR',
+			...(network ? { network } : {}),
+			fetcher,
+			onInstructions,
+		});
+		await direct.initiate(invoice, { onError, onPending, onSuccess: vi.fn() });
+		return { onInstructions, onError, onPending, fetcher };
+	}
+
+	it('asks for Monero on its practice network by default and shows the exact amount', async () => {
+		const { onInstructions, onError, onPending, fetcher } = await attempt(monero);
+		expect(fetcher).toHaveBeenCalledWith(
+			checkoutEndpoint,
+			expect.objectContaining({
+				body: JSON.stringify({
+					productId: 'shirt',
+					retryKey: 'attempt-1',
+					asset: 'XMR',
+					network: 'stagenet',
+				}),
+			}),
+		);
+		expect(onError).not.toHaveBeenCalled();
+		expect(onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				asset: 'XMR',
+				address: practice,
+				amountText: '0.067340000000',
+				uri: 'monero:' + practice + '?tx_amount=0.067340000000',
+			}),
+		);
+		expect(onPending).toHaveBeenCalledWith(
+			expect.objectContaining({
+				status: 'pending',
+				metadata: expect.objectContaining({ asset: 'XMR', network: 'stagenet' }),
+			}),
+		);
+	});
+
+	it('presents a real payment only for a matching Monero subaddress', async () => {
+		const shown = await attempt(live, 'mainnet');
+		expect(shown.onError).not.toHaveBeenCalled();
+		expect(shown.onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				network: 'mainnet',
+				uri: 'monero:' + liveAddress + '?tx_amount=0.067340000000',
+			}),
+		);
+		for (const reply of [
+			{ ...live, address: practice },
+			{ ...live, address: mainAddress },
+			{ ...live, address: liveAddress.slice(0, -1) },
+			{ ...live, address: liveAddress.slice(0, -1) + '0' },
+			{ ...live, address: '8' + '1'.repeat(94) },
+			{ ...live, address },
+			{ ...live, network: 'stagenet' },
+			{ ...live, network: 'regtest' },
+			{ ...live, asset: 'BTC' },
+		]) {
+			const refused = await attempt(reply, 'mainnet');
+			expect(refused.onError).toHaveBeenCalledOnce();
+			expect(refused.onInstructions).not.toHaveBeenCalled();
+		}
+		expect((await attempt(live)).onError).toHaveBeenCalledOnce();
+	});
+
+	it('keeps each coin on its own networks', async () => {
+		expect(() =>
+			createCryptoDirectProvider({ ...config, asset: 'XMR', network: 'regtest' }),
+		).toThrow();
+		expect(() => createCryptoDirectProvider({ ...config, network: 'stagenet' })).toThrow();
+		expect(() => createCryptoDirectProvider({ ...config, asset: 'ETH' as 'XMR' })).toThrow();
+		const bitcoin = checkout(monero);
+		await bitcoin.manager.initiate(invoice);
+		expect(bitcoin.error).toHaveBeenCalledOnce();
+	});
+
+	it('verifies a signed Monero update on its own network only', async () => {
+		const settled = {
+			...paid,
+			asset: 'XMR',
+			network: 'stagenet',
+			atomicAmount: '67340000000',
+		} as const;
+		const practiceCheck = createCryptoDirectVerifier({ hmacSecret: secret, network: 'stagenet' });
+		const real = createCryptoDirectVerifier({ hmacSecret: secret, network: 'mainnet' });
+		const update = await signCryptoDirectNotification(settled, secret);
+		await expect(practiceCheck(update.body, update.headers)).resolves.toMatchObject({
+			kind: 'payment',
+			metadata: { asset: 'XMR', network: 'stagenet', atomicAmount: '67340000000' },
+		});
+		await expect(real(update.body, update.headers)).rejects.toThrow();
+		await expect(
+			signCryptoDirectNotification({ ...settled, network: 'regtest' }, secret),
+		).rejects.toThrow();
+		await expect(
+			signCryptoDirectNotification({ ...paid, network: 'stagenet' }, secret),
+		).rejects.toThrow();
+		expect(() =>
+			createCryptoDirectVerifier({ hmacSecret: secret, network: 'testnet' as 'stagenet' }),
+		).toThrow();
+	});
+});

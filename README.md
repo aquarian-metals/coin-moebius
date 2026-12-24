@@ -38,7 +38,7 @@ Every provider is its own package. Install only what you need. Each package ship
 | Monero                                                      | `@aquarian-metals/coin-moebius-monero`            | Crypto (self-hosted node, no third-party gateway)           |
 | Zano                                                        | `@aquarian-metals/coin-moebius-zano`              | Crypto (self-hosted node; ZANO and Freedom Dollar)          |
 | [BTCPay Server](packages/providers/btcpayserver/README.md)  | `@aquarian-metals/coin-moebius-btcpayserver`      | Test one invoice with store-enabled payment methods         |
-| [Crypto Direct](packages/providers/crypto-direct/README.md) | `@aquarian-metals/coin-moebius-crypto-direct`     | Connect your own Bitcoin checkout and payment monitor       |
+| [Crypto Direct](packages/providers/crypto-direct/README.md) | `@aquarian-metals/coin-moebius-crypto-direct`     | Connect your own Bitcoin or Monero checkout and monitor     |
 | Bitcoin                                                     | `@aquarian-metals/coin-moebius-bitcoin`           | Crypto (self-hosted node, no third-party gateway)           |
 | Bitcoin Cash                                                | `@aquarian-metals/coin-moebius-bitcoin-cash`      | Crypto (self-hosted node, no third-party gateway)           |
 | Manual / pay by mail                                        | `@aquarian-metals/coin-moebius-manual`            | Off-rail confirmations (cash, check, Goldbacks, anything)   |

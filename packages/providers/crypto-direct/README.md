@@ -1,12 +1,14 @@
 # Crypto Direct
 
-Use your own Bitcoin checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
+Use your own Bitcoin or Monero checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
 
 ## Install the optional provider
 
-Install `@aquarian-metals/coin-moebius-crypto-direct` 1.0.0 with `@aquarian-metals/coin-moebius` 4.9.0. The server example also uses `@aquarian-metals/coin-moebius-server` 4.7.0.
+Install `@aquarian-metals/coin-moebius-crypto-direct` 1.1.0 with `@aquarian-metals/coin-moebius` 4.9.0. The server example also uses `@aquarian-metals/coin-moebius-server` 4.7.0.
 
 Start with `regtest`, the default private network for disposable test coins. To take real Bitcoin payments, set `network: 'mainnet'` in both the browser provider and server verifier. Serve checkout over HTTPS and use separate signing secrets for each network.
+
+For Monero, add `asset: 'XMR'` to the browser provider. Its default network is `stagenet`, Monero's network for disposable test coins. To take real Monero payments, set `network: 'mainnet'` in both the browser provider and server verifier.
 
 ## Browser
 
@@ -31,7 +33,7 @@ const payments = createPaymentManager({ providers: [direct] });
 await payments.initiate({ productId: 'shirt', amount: 25, currency: 'USD' });
 ```
 
-The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` and the selected `network`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
+The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` or `XMR` and the selected `network`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
 
 | Field                   | Meaning                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
@@ -40,6 +42,8 @@ The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` and th
 | `address`               | A fresh native SegWit address for the selected network, `bcrt1q` on regtest or `bc1q` on mainnet |
 | `atomicAmount`          | Positive whole satoshis as decimal text, such as `"50000"`                                       |
 | `expiresAt`             | The checkout deadline in Unix milliseconds                                                       |
+
+For Monero, `address` is a fresh subaddress for the selected network. It starts with `7` on stagenet or `8` on mainnet. `atomicAmount` is positive whole piconero as decimal text, such as `"67340000000"` for 0.06734 XMR.
 
 Use letters, digits, periods, underscores, colons and hyphens for identifiers. Start with a letter or digit and use at most 128 characters. Extra fields fail validation. The provider builds the wallet link from the validated address and exact amount. Remove the payment prompt at expiry. The payment manager reports pending. A browser callback never authorizes delivery.
 
