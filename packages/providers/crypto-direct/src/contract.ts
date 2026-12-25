@@ -3,9 +3,33 @@ import { majorToMinorUnits, minorToMajorUnits } from '@aquarian-metals/coin-moeb
 export const coins = {
 	BTC: { networks: ['regtest', 'mainnet'], decimals: 8 },
 	XMR: { networks: ['stagenet', 'mainnet'], decimals: 12 },
+	ETH: { networks: ['sepolia', 'mainnet'], decimals: 18 },
+	USDC: { networks: ['sepolia', 'mainnet'], decimals: 6 },
+	USDT: { networks: ['mainnet'], decimals: 6 },
+	DAI: { networks: ['mainnet'], decimals: 18 },
+	PAXG: { networks: ['mainnet'], decimals: 18 },
+	XAUT: { networks: ['mainnet'], decimals: 6 },
 } as const;
 export type CryptoDirectAsset = keyof typeof coins;
 export type CryptoDirectNetwork = (typeof coins)[CryptoDirectAsset]['networks'][number];
+
+const ethereumChains: Partial<Record<CryptoDirectNetwork, number>> = {
+	sepolia: 11155111,
+	mainnet: 1,
+};
+const ethereumContracts: Partial<
+	Record<CryptoDirectAsset, Partial<Record<CryptoDirectNetwork, string>>>
+> = {
+	ETH: {},
+	USDC: {
+		sepolia: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+		mainnet: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+	},
+	USDT: { mainnet: '0xdAC17F958D2ee523a2206206994597C13D831ec7' },
+	DAI: { mainnet: '0x6B175474E89094C44Da98b954EedeAC495271d0F' },
+	PAXG: { mainnet: '0x45804880De22913dAFE09f4980848ECE6EcbAf78' },
+	XAUT: { mainnet: '0x68749665FF8D2d112Fa859AA293F07A622782F38' },
+};
 
 export interface CryptoDirectPayment {
 	paymentId: string;
@@ -36,6 +60,22 @@ export function onNetwork(
 	return coins[asset].networks.some((supported) => supported === network);
 }
 
+export function onEthereum(asset: CryptoDirectAsset) {
+	return Object.hasOwn(ethereumContracts, asset);
+}
+
+export function ethereumTarget(asset: CryptoDirectAsset, network: CryptoDirectNetwork) {
+	const chainId = ethereumChains[network];
+	ensure(onEthereum(asset) && onNetwork(asset, network) && chainId);
+	const contract = ethereumContracts[asset]?.[network] ?? null;
+	ensure(asset === 'ETH' || contract);
+	return { chainId, contract };
+}
+
+function largestAmount(asset: CryptoDirectAsset) {
+	return onEthereum(asset) ? 10n ** BigInt(coins[asset].decimals + 9) : 2100000000000000n;
+}
+
 export function identifier(value: unknown) {
 	ensure(typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value));
 	return value;
@@ -63,8 +103,8 @@ export function payment(value: unknown, fields: string[]) {
 	ensure(isAsset(asset) && onNetwork(asset, network));
 	ensure(
 		typeof atomicAmount === 'string' &&
-			/^[1-9][0-9]{0,15}$/.test(atomicAmount) &&
-			BigInt(atomicAmount) <= 2100000000000000n,
+			/^[1-9][0-9]{0,27}$/.test(atomicAmount) &&
+			BigInt(atomicAmount) <= largestAmount(asset),
 	);
 	const terms: CryptoDirectPayment = {
 		paymentId: identifier(data.paymentId),

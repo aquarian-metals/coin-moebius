@@ -3,8 +3,10 @@ import { base58xmr, bech32 } from '@scure/base';
 import {
 	coins,
 	ensure,
+	ethereumTarget,
 	identifier,
 	isAsset,
+	onEthereum,
 	onNetwork,
 	payment,
 	type CryptoDirectPayment,
@@ -12,11 +14,20 @@ import {
 
 export type { CryptoDirectAsset, CryptoDirectNetwork, CryptoDirectPayment } from './contract.js';
 
+export interface CryptoDirectTransaction {
+	chainId: string;
+	to: string;
+	value: string;
+	data: string;
+}
+
 export interface CryptoDirectInstructions extends CryptoDirectPayment {
 	address: string;
 	amountText: string;
 	uri: string;
 	expiresAt: number;
+	reference?: string;
+	transaction?: Readonly<CryptoDirectTransaction>;
 }
 
 export interface CryptoDirectProviderConfig {
@@ -65,13 +76,45 @@ function moneroLink(address: string, amountText: string, network: CryptoDirectPa
 	return 'monero:' + address + '?tx_amount=' + amountText;
 }
 
+function ethereumTransaction(
+	terms: CryptoDirectPayment,
+	address: string,
+	reference: string,
+): Readonly<CryptoDirectTransaction> {
+	ensure(/^0x[0-9a-fA-F]{40}$/.test(address) && !/^0x0{40}$/.test(address));
+	const { chainId, contract } = ethereumTarget(terms.asset, terms.network);
+	const amount = BigInt(terms.atomicAmount).toString(16);
+	const word = (hex: string) => hex.toLowerCase().padStart(64, '0');
+	return Object.freeze(
+		contract
+			? {
+					chainId: '0x' + chainId.toString(16),
+					to: contract,
+					value: '0x0',
+					data: '0xa9059cbb' + word(address.slice(2)) + word(amount) + reference,
+				}
+			: {
+					chainId: '0x' + chainId.toString(16),
+					to: address,
+					value: '0x' + amount,
+					data: '0x' + reference,
+				},
+	);
+}
+
 function instructions(
 	value: unknown,
 	retryKey: string,
 	asset: CryptoDirectPayment['asset'],
 	network: CryptoDirectPayment['network'],
 ): Readonly<CryptoDirectInstructions> {
-	const { terms, data } = payment(value, ['retryKey', 'address', 'expiresAt']);
+	const ethereum = onEthereum(asset);
+	const { terms, data } = payment(value, [
+		'retryKey',
+		'address',
+		'expiresAt',
+		...(ethereum ? ['reference'] : []),
+	]);
 	const { address, expiresAt } = data;
 	ensure(
 		terms.asset === asset &&
@@ -85,6 +128,20 @@ function instructions(
 	const { decimals } = coins[asset];
 	const padded = terms.atomicAmount.padStart(decimals + 1, '0');
 	const amountText = padded.slice(0, -decimals) + '.' + padded.slice(-decimals);
+	if (ethereum) {
+		const { reference } = data;
+		ensure(typeof reference === 'string' && /^[0-9a-f]{32}$/.test(reference));
+		const transaction = ethereumTransaction(terms, address, reference);
+		return Object.freeze({
+			...terms,
+			address,
+			expiresAt,
+			amountText,
+			uri: '',
+			reference,
+			transaction,
+		});
+	}
 	const uri = (asset === 'XMR' ? moneroLink : bitcoinLink)(address, amountText, network);
 	return Object.freeze({ ...terms, address, expiresAt, amountText, uri });
 }

@@ -10,6 +10,8 @@ Each package has its own version. Only packages that change get a new release.
 
 - **Monero.** Add `asset: 'XMR'` to show the exact XMR amount, a subaddress and a wallet link. Your server verifies signed Monero payment updates the same way it verifies Bitcoin ones.
 - Private Monero testing uses `stagenet`, the default for `XMR`. To accept real Monero, choose `mainnet` in both the checkout and the verifier.
+- **Ethereum.** Add `asset: 'ETH'`, `'USDC'`, `'USDT'`, `'DAI'`, `'PAXG'` or `'XAUT'` to show the exact amount and a transaction the buyer's wallet can send. Every coin can use one receiving address, and each order carries a reference your monitor matches.
+- Ethereum testing uses `sepolia`, the default for `ETH` and `USDC`. To accept real payments, choose `mainnet` in both the checkout and the verifier. The other four coins are on `mainnet` only.
 - Bitcoin checkouts need no changes.
 
 ## Coin Moebius 4.9.0, Crypto Direct 1.0.0 and BTCPay Server 2.0.0 — 2026-12-22

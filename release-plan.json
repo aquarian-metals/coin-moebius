@@ -5,7 +5,7 @@
 			"name": "@aquarian-metals/coin-moebius-crypto-direct",
 			"from": "1.0.0",
 			"to": "1.1.0",
-			"reason": "Let developers show Monero payment instructions and verify signed Monero updates beside Bitcoin."
+			"reason": "Let developers show Monero and Ethereum payment instructions and verify their signed updates beside Bitcoin."
 		}
 	]
 }
