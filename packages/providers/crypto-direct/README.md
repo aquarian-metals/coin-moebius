@@ -1,6 +1,6 @@
 # Crypto Direct
 
-Use your own Bitcoin or Monero checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
+Use your own Bitcoin, Monero or Ethereum checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
 
 ## Install the optional provider
 
@@ -33,7 +33,7 @@ const payments = createPaymentManager({ providers: [direct] });
 await payments.initiate({ productId: 'shirt', amount: 25, currency: 'USD' });
 ```
 
-The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` or `XMR` and the selected `network`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
+The browser sends JSON with `productId`, `retryKey`, `asset` set to the chosen coin and the selected `network`. Your endpoint authenticates the buyer, prices the product from your catalog and returns the same payment for retries. Reply with those four fields plus the following values.
 
 | Field                   | Meaning                                                                                          |
 | ----------------------- | ------------------------------------------------------------------------------------------------ |
@@ -45,13 +45,17 @@ The browser sends JSON with `productId`, `retryKey`, `asset` set to `BTC` or `XM
 
 For Monero, `address` is a fresh subaddress for the selected network. It starts with `7` on stagenet or `8` on mainnet. `atomicAmount` is positive whole piconero as decimal text, such as `"67340000000"` for 0.06734 XMR.
 
+For Ethereum, set `asset` to `ETH`, `USDC`, `USDT`, `DAI`, `PAXG` or `XAUT`. `ETH` and `USDC` default to `sepolia`, Ethereum's network for disposable test coins. To take real payments in them, set `network: 'mainnet'` in both the browser provider and server verifier. The other four coins exist on `mainnet` alone, so the provider uses it for them and the verifier needs `network: 'mainnet'`. `address` is your Ethereum receiving address, `0x` followed by 40 hexadecimal digits, and every coin can use the same one. `atomicAmount` is the coin's smallest unit as decimal text, such as `"25000000"` for 25 USDC. Also return `reference`, 32 lowercase hexadecimal digits that you create for this order alone.
+
+The Ethereum instructions carry no wallet link, so `uri` is empty. They carry `transaction` instead, with `chainId`, `to`, `value` and `data` ready for the buyer's wallet to send with `eth_sendTransaction`. The reference travels at the end of `data`, which is how your monitor matches the payment to the order.
+
 Use letters, digits, periods, underscores, colons and hyphens for identifiers. Start with a letter or digit and use at most 128 characters. Extra fields fail validation. The provider builds the wallet link from the validated address and exact amount. Remove the payment prompt at expiry. The payment manager reports pending. A browser callback never authorizes delivery.
 
 ## Server
 
 Give the monitor and webhook receiver a dedicated, randomly generated secret of at least 32 characters for this store and environment. Load it on the server from your secret manager. Keep the signing function out of public routes.
 
-Only after your monitor independently confirms the payment and matches the destination and exact amount to your saved order, call `signCryptoDirectNotification(notification, hmacSecret)` from `@aquarian-metals/coin-moebius/crypto-direct/server`. Send the returned `body` unchanged with its `headers`. The signed fields are `provider` set to `crypto-direct`, `status` set to `success`, `paymentId`, `productId`, `amount`, `currency`, `asset`, `network`, `atomicAmount`, `timestamp` in Unix milliseconds, a positive integer `confirmations` and a lowercase 64-digit hexadecimal `txId`. The verifier allows five minutes of clock difference.
+Only after your monitor independently confirms the payment and matches the destination and exact amount to your saved order, call `signCryptoDirectNotification(notification, hmacSecret)` from `@aquarian-metals/coin-moebius/crypto-direct/server`. Send the returned `body` unchanged with its `headers`. The signed fields are `provider` set to `crypto-direct`, `status` set to `success`, `paymentId`, `productId`, `amount`, `currency`, `asset`, `network`, `atomicAmount`, `timestamp` in Unix milliseconds, a positive integer `confirmations` and a lowercase 64-digit hexadecimal `txId`. For Ethereum, `txId` is the transaction hash without its leading `0x`. The verifier allows five minutes of clock difference.
 
 ```ts
 import { createVerifierRegistry } from '@aquarian-metals/coin-moebius-server';

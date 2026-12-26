@@ -351,7 +351,7 @@ describe('Monero checkout', () => {
 			createCryptoDirectProvider({ ...config, asset: 'XMR', network: 'regtest' }),
 		).toThrow();
 		expect(() => createCryptoDirectProvider({ ...config, network: 'stagenet' })).toThrow();
-		expect(() => createCryptoDirectProvider({ ...config, asset: 'ETH' as 'XMR' })).toThrow();
+		expect(() => createCryptoDirectProvider({ ...config, asset: 'BCH' as 'XMR' })).toThrow();
 		const bitcoin = checkout(monero);
 		await bitcoin.manager.initiate(invoice);
 		expect(bitcoin.error).toHaveBeenCalledOnce();
@@ -381,5 +381,196 @@ describe('Monero checkout', () => {
 		expect(() =>
 			createCryptoDirectVerifier({ hmacSecret: secret, network: 'testnet' as 'stagenet' }),
 		).toThrow();
+	});
+});
+
+describe('Ethereum checkout', () => {
+	const seller = '0x52908400098527886E0F7030069857D2E4169EE7';
+	const reference = '00112233445566778899aabbccddeeff';
+	const ether = {
+		...instructions,
+		asset: 'ETH',
+		network: 'sepolia',
+		address: seller,
+		atomicAmount: '16600000000000000',
+		reference,
+	} as const;
+	const dollars = {
+		...ether,
+		asset: 'USDC',
+		network: 'mainnet',
+		atomicAmount: '25000000',
+	} as const;
+	const checkoutEndpoint = 'https://shop.example/checkout';
+
+	async function attempt(
+		reply: unknown,
+		asset: 'ETH' | 'USDC' | 'USDT' | 'DAI' | 'PAXG' | 'XAUT',
+		network?: 'sepolia' | 'mainnet',
+	) {
+		const onInstructions = vi.fn(),
+			onError = vi.fn(),
+			onPending = vi.fn();
+		const fetcher = vi.fn(async () => Response.json(reply));
+		const direct = createCryptoDirectProvider({
+			...config,
+			checkoutEndpoint,
+			asset,
+			...(network ? { network } : {}),
+			fetcher,
+			onInstructions,
+		});
+		await direct.initiate(invoice, { onError, onPending, onSuccess: vi.fn() });
+		return { onInstructions, onError, onPending, fetcher };
+	}
+
+	it('asks for ETH on Sepolia by default and puts the order reference in the transaction data', async () => {
+		const { onInstructions, onError, onPending, fetcher } = await attempt(ether, 'ETH');
+		expect(fetcher).toHaveBeenCalledWith(
+			checkoutEndpoint,
+			expect.objectContaining({
+				body: JSON.stringify({
+					productId: 'shirt',
+					retryKey: 'attempt-1',
+					asset: 'ETH',
+					network: 'sepolia',
+				}),
+			}),
+		);
+		expect(onError).not.toHaveBeenCalled();
+		expect(onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				asset: 'ETH',
+				address: seller,
+				amountText: '0.016600000000000000',
+				uri: '',
+				reference,
+				transaction: {
+					chainId: '0xaa36a7',
+					to: seller,
+					value: '0x3af99caf458000',
+					data: '0x' + reference,
+				},
+			}),
+		);
+		expect(onPending).toHaveBeenCalledWith(
+			expect.objectContaining({
+				metadata: expect.objectContaining({ asset: 'ETH', network: 'sepolia' }),
+			}),
+		);
+	});
+
+	it('sends a coin through its pinned contract with the reference after the transfer', async () => {
+		const { onInstructions, onError } = await attempt(dollars, 'USDC', 'mainnet');
+		expect(onError).not.toHaveBeenCalled();
+		expect(onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				amountText: '25.000000',
+				transaction: {
+					chainId: '0x1',
+					to: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+					value: '0x0',
+					data:
+						'0xa9059cbb' +
+						'00000000000000000000000052908400098527886e0f7030069857d2e4169ee7' +
+						'00000000000000000000000000000000000000000000000000000000017d7840' +
+						reference,
+				},
+			}),
+		);
+		const practice = await attempt({ ...dollars, network: 'sepolia' }, 'USDC');
+		expect(practice.onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				transaction: expect.objectContaining({
+					chainId: '0xaa36a7',
+					to: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+				}),
+			}),
+		);
+	});
+
+	it.each([
+		['USDT', '0xdAC17F958D2ee523a2206206994597C13D831ec7', '25000000'],
+		['DAI', '0x6B175474E89094C44Da98b954EedeAC495271d0F', '25000000000000000000'],
+		['PAXG', '0x45804880De22913dAFE09f4980848ECE6EcbAf78', '6920000000000000'],
+		['XAUT', '0x68749665FF8D2d112Fa859AA293F07A622782F38', '6920'],
+	] as const)('pins %s to its contract on mainnet only', async (asset, contract, atomicAmount) => {
+		const reply = { ...dollars, asset, atomicAmount };
+		const shown = await attempt(reply, asset);
+		expect(shown.fetcher).toHaveBeenCalledWith(
+			checkoutEndpoint,
+			expect.objectContaining({ body: expect.stringContaining('"network":"mainnet"') }),
+		);
+		expect(shown.onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({ transaction: expect.objectContaining({ to: contract }) }),
+		);
+		expect(() => createCryptoDirectProvider({ ...config, asset, network: 'sepolia' })).toThrow();
+	});
+
+	it.each([
+		{ reference: undefined },
+		{ reference: reference.toUpperCase() },
+		{ reference: reference.slice(2) },
+		{ reference: reference + '00' },
+		{ reference: 7 },
+		{ address: seller.slice(0, -1) },
+		{ address: seller.slice(2) },
+		{ address: '0x' + '0'.repeat(40) },
+		{ address },
+		{ network: 'regtest' },
+		{ network: 'mainnet' },
+		{ asset: 'USDC' },
+		{ atomicAmount: '1' + '0'.repeat(27) + '1' },
+		{ atomicAmount: '0' },
+		{ memo: 'extra' },
+	])('refuses changed Ethereum instructions %j', async (change) => {
+		const reply = Object.fromEntries(
+			Object.entries({ ...ether, ...change }).filter(([, value]) => value !== undefined),
+		);
+		const refused = await attempt(reply, 'ETH');
+		expect(refused.onError).toHaveBeenCalledOnce();
+		expect(refused.onInstructions).not.toHaveBeenCalled();
+	});
+
+	it('keeps the reference out of Bitcoin and Monero instructions', async () => {
+		const bitcoin = checkout({ ...instructions, reference });
+		await bitcoin.manager.initiate(invoice);
+		expect(bitcoin.error).toHaveBeenCalledOnce();
+		const limit = await attempt(
+			{ ...dollars, atomicAmount: '1000000000000001' },
+			'USDC',
+			'mainnet',
+		);
+		expect(limit.onError).toHaveBeenCalledOnce();
+	});
+
+	it('verifies a signed Ethereum update on its own network only', async () => {
+		const settled = {
+			...paid,
+			asset: 'DAI',
+			network: 'mainnet',
+			atomicAmount: '25000000000000000000',
+		} as const;
+		const real = createCryptoDirectVerifier({ hmacSecret: secret, network: 'mainnet' });
+		const practiceCheck = createCryptoDirectVerifier({ hmacSecret: secret, network: 'sepolia' });
+		const update = await signCryptoDirectNotification(settled, secret);
+		await expect(real(update.body, update.headers)).resolves.toMatchObject({
+			kind: 'payment',
+			metadata: { asset: 'DAI', network: 'mainnet', atomicAmount: '25000000000000000000' },
+		});
+		await expect(practiceCheck(update.body, update.headers)).rejects.toThrow();
+		const test = await signCryptoDirectNotification(
+			{ ...paid, asset: 'ETH', network: 'sepolia', atomicAmount: '16600000000000000' },
+			secret,
+		);
+		await expect(practiceCheck(test.body, test.headers)).resolves.toMatchObject({
+			metadata: { asset: 'ETH', network: 'sepolia' },
+		});
+		await expect(
+			signCryptoDirectNotification({ ...settled, network: 'sepolia' }, secret),
+		).rejects.toThrow();
+		await expect(
+			signCryptoDirectNotification({ ...paid, atomicAmount: '25000000000000000000' }, secret),
+		).rejects.toThrow();
 	});
 });
