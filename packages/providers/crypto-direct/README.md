@@ -1,10 +1,10 @@
 # Crypto Direct
 
-Use your own Bitcoin, Monero or Ethereum checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
+Use your own Bitcoin, Monero, Ethereum or Zano checkout and payment monitor with the Coin Moebius payment manager. Your service sets the price, assigns a receiving address, checks the payment and delivers the order.
 
 ## Install the optional provider
 
-Install `@aquarian-metals/coin-moebius-crypto-direct` 1.1.0 with `@aquarian-metals/coin-moebius` 4.9.0. The server example also uses `@aquarian-metals/coin-moebius-server` 4.7.0.
+Install `@aquarian-metals/coin-moebius-crypto-direct` 1.2.0 with `@aquarian-metals/coin-moebius` 4.9.0. The server example also uses `@aquarian-metals/coin-moebius-server` 4.7.0.
 
 Start with `regtest`, the default private network for disposable test coins. To take real Bitcoin payments, set `network: 'mainnet'` in both the browser provider and server verifier. Serve checkout over HTTPS and use separate signing secrets for each network.
 
@@ -48,6 +48,8 @@ For Monero, `address` is a fresh subaddress for the selected network. It starts 
 For Ethereum, set `asset` to `ETH`, `USDC`, `USDT`, `DAI`, `PAXG` or `XAUT`. `ETH` and `USDC` default to `sepolia`, Ethereum's network for disposable test coins. To take real payments in them, set `network: 'mainnet'` in both the browser provider and server verifier. The other four coins exist on `mainnet` alone, so the provider uses it for them and the verifier needs `network: 'mainnet'`. `address` is your Ethereum receiving address, `0x` followed by 40 hexadecimal digits, and every coin can use the same one. `atomicAmount` is the coin's smallest unit as decimal text, such as `"25000000"` for 25 USDC. Also return `reference`, 32 lowercase hexadecimal digits that you create for this order alone.
 
 The Ethereum instructions carry no wallet link, so `uri` is empty. They carry `transaction` instead, with `chainId`, `to`, `value` and `data` ready for the buyer's wallet to send with `eth_sendTransaction`. The reference travels at the end of `data`, which is how your monitor matches the payment to the order.
+
+For Zano, set `asset` to `ZANO` or to `FUSD` for Freedom Dollar. Both default to `testnet`, Zano's network for disposable test coins. To take real payments, set `network: 'mainnet'` in both the browser provider and server verifier. `address` is an integrated address made for this order alone. It starts with `iZ` and carries the payment ID your monitor matches. `atomicAmount` is the coin's smallest unit as decimal text, such as `"10720000000000"` for 10.72 ZANO or `"250000"` for 25 Freedom Dollar. The wallet link names the coin by its Zano asset ID, so a wallet cannot send the wrong one.
 
 Use letters, digits, periods, underscores, colons and hyphens for identifiers. Start with a letter or digit and use at most 128 characters. Extra fields fail validation. The provider builds the wallet link from the validated address and exact amount. Remove the payment prompt at expiry. The payment manager reports pending. A browser callback never authorizes delivery.
 

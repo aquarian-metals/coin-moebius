@@ -1,11 +1,11 @@
 {
-	"base": "sdk-release-e512629b1b813c354e1858f7237c32d018bba954",
+	"base": "sdk-release-1ef174860b1f9f2d70ed3ddf634a52b045d83556",
 	"packages": [
 		{
 			"name": "@aquarian-metals/coin-moebius-crypto-direct",
-			"from": "1.0.0",
-			"to": "1.1.0",
-			"reason": "Let developers show Monero and Ethereum payment instructions and verify their signed updates beside Bitcoin."
+			"from": "1.1.0",
+			"to": "1.2.0",
+			"reason": "Let developers show Zano and Freedom Dollar payment instructions and verify their signed updates beside the other coins."
 		}
 	]
 }

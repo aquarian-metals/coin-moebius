@@ -379,7 +379,7 @@ describe('Monero checkout', () => {
 			signCryptoDirectNotification({ ...paid, network: 'stagenet' }, secret),
 		).rejects.toThrow();
 		expect(() =>
-			createCryptoDirectVerifier({ hmacSecret: secret, network: 'testnet' as 'stagenet' }),
+			createCryptoDirectVerifier({ hmacSecret: secret, network: 'signet' as 'stagenet' }),
 		).toThrow();
 	});
 });
@@ -571,6 +571,186 @@ describe('Ethereum checkout', () => {
 		).rejects.toThrow();
 		await expect(
 			signCryptoDirectNotification({ ...paid, atomicAmount: '25000000000000000000' }, secret),
+		).rejects.toThrow();
+	});
+});
+
+describe('Zano checkout', () => {
+	const orderAddress =
+		'iZ285wzfsbjXYEgZVuDeFy74GFtYDFbvrFSJpL6TJQ3Z1mxZaKQLZsJHyVuCH4pQSr3rQunoH7cE4bjJSWmJqWSnKu6rPqXZ8HB1VxSHXVZR';
+	const walletAddress =
+		'ZxCdxeu7oYRXYEgZVuDeFy74GFtYDFbvrFSJpL6TJQ3Z1mxZaKQLZsJHyVuCH4pQSr3rQunoH7cE4bjJSWmJqWSn1yGLxsfJH';
+	const moneroAddress =
+		'84QRUYawRNrU3NN1VpFRndSukeyEb3Xpv8qZjjsoJZnTYpDYceuUTpog13D7qPxpviS7J29bSgSkR11hFFoXWk2yNdsR9WF';
+	const zanoCoin = 'd6329b5b1f7c0805b5c345f4957554002a2f557845f64d7645dae0e051a6498a';
+	const freedomDollar = {
+		testnet: '625829188fa787fb71153aa09d251c162be072eaf5402888032d014d7ad4bf9e',
+		mainnet: '86143388bd056a8f0bab669f78f14873fac8e2dd8d57898cdb725a2d5e2e4f8f',
+	};
+	const zano = {
+		...instructions,
+		asset: 'ZANO',
+		network: 'testnet',
+		address: orderAddress,
+		atomicAmount: '10720000000000',
+	} as const;
+	const dollars = { ...zano, asset: 'FUSD', atomicAmount: '250000' } as const;
+	const checkoutEndpoint = 'https://shop.example/checkout';
+
+	async function attempt(
+		reply: unknown,
+		asset: 'ZANO' | 'FUSD' = 'ZANO',
+		network?: 'testnet' | 'mainnet',
+	) {
+		const onInstructions = vi.fn(),
+			onError = vi.fn(),
+			onPending = vi.fn();
+		const fetcher = vi.fn(async () => Response.json(reply));
+		const direct = createCryptoDirectProvider({
+			...config,
+			checkoutEndpoint,
+			asset,
+			...(network ? { network } : {}),
+			fetcher,
+			onInstructions,
+		});
+		await direct.initiate(invoice, { onError, onPending, onSuccess: vi.fn() });
+		return { onInstructions, onError, onPending, fetcher };
+	}
+
+	it('asks for ZANO on its practice network by default and shows the exact amount', async () => {
+		const { onInstructions, onError, onPending, fetcher } = await attempt(zano);
+		expect(fetcher).toHaveBeenCalledWith(
+			checkoutEndpoint,
+			expect.objectContaining({
+				body: JSON.stringify({
+					productId: 'shirt',
+					retryKey: 'attempt-1',
+					asset: 'ZANO',
+					network: 'testnet',
+				}),
+			}),
+		);
+		expect(onError).not.toHaveBeenCalled();
+		expect(onInstructions).toHaveBeenCalledWith(
+			expect.objectContaining({
+				asset: 'ZANO',
+				address: orderAddress,
+				amountText: '10.720000000000',
+				uri:
+					'zano:action=send&address=' +
+					orderAddress +
+					'&amount=10.720000000000&asset_id=' +
+					zanoCoin,
+			}),
+		);
+		expect(onPending).toHaveBeenCalledWith(
+			expect.objectContaining({
+				status: 'pending',
+				metadata: expect.objectContaining({ asset: 'ZANO', network: 'testnet' }),
+			}),
+		);
+	});
+
+	it('names Freedom Dollar by its own ID on each network, with four decimals', async () => {
+		for (const network of ['testnet', 'mainnet'] as const) {
+			const shown = await attempt({ ...dollars, network }, 'FUSD', network);
+			expect(shown.onError).not.toHaveBeenCalled();
+			expect(shown.onInstructions).toHaveBeenCalledWith(
+				expect.objectContaining({
+					asset: 'FUSD',
+					network,
+					amountText: '25.0000',
+					uri:
+						'zano:action=send&address=' +
+						orderAddress +
+						'&amount=25.0000&asset_id=' +
+						freedomDollar[network],
+				}),
+			);
+		}
+	});
+
+	it('presents a payment only for an integrated Zano address of the chosen coin and network', async () => {
+		const live = { ...zano, network: 'mainnet' } as const;
+		expect((await attempt(live, 'ZANO', 'mainnet')).onError).not.toHaveBeenCalled();
+		for (const reply of [
+			{ ...live, address: walletAddress },
+			{ ...live, address: moneroAddress },
+			{ ...live, address: orderAddress.slice(0, -1) },
+			{ ...live, address: orderAddress + '1' },
+			{ ...live, address: 'iZ' + '1'.repeat(106) },
+			{ ...live, address },
+			{ ...live, network: 'testnet' },
+			{ ...live, network: 'stagenet' },
+			{ ...live, asset: 'FUSD' },
+			{ ...live, asset: 'XMR' },
+			{ ...live, reference: 'ab'.repeat(16) },
+		]) {
+			const refused = await attempt(reply, 'ZANO', 'mainnet');
+			expect(refused.onError).toHaveBeenCalledOnce();
+			expect(refused.onInstructions).not.toHaveBeenCalled();
+		}
+		expect((await attempt(live)).onError).toHaveBeenCalledOnce();
+		expect(() =>
+			createCryptoDirectProvider({ ...config, asset: 'ZANO', network: 'regtest' }),
+		).toThrow();
+		expect(() =>
+			createCryptoDirectProvider({ ...config, asset: 'FUSD', network: 'sepolia' }),
+		).toThrow();
+		expect(() => createCryptoDirectProvider({ ...config, network: 'testnet' })).toThrow();
+	});
+
+	it('verifies a signed Zano update on its own network only', async () => {
+		const settled = {
+			...paid,
+			asset: 'FUSD',
+			network: 'mainnet',
+			atomicAmount: '250000',
+		} as const;
+		const real = createCryptoDirectVerifier({ hmacSecret: secret, network: 'mainnet' });
+		const practiceCheck = createCryptoDirectVerifier({ hmacSecret: secret, network: 'testnet' });
+		const update = await signCryptoDirectNotification(settled, secret);
+		await expect(real(update.body, update.headers)).resolves.toMatchObject({
+			kind: 'payment',
+			metadata: { asset: 'FUSD', network: 'mainnet', atomicAmount: '250000' },
+		});
+		await expect(practiceCheck(update.body, update.headers)).rejects.toThrow();
+		const test = await signCryptoDirectNotification(
+			{ ...paid, asset: 'ZANO', network: 'testnet', atomicAmount: '10720000000000' },
+			secret,
+		);
+		await expect(practiceCheck(test.body, test.headers)).resolves.toMatchObject({
+			metadata: { asset: 'ZANO', network: 'testnet' },
+		});
+		await expect(
+			signCryptoDirectNotification({ ...settled, network: 'sepolia' }, secret),
+		).rejects.toThrow();
+		await expect(
+			signCryptoDirectNotification({ ...paid, network: 'testnet' }, secret),
+		).rejects.toThrow();
+	});
+
+	it('accepts up to one million whole coins and refuses more', async () => {
+		const zanoOrder = { ...paid, asset: 'ZANO', network: 'mainnet' } as const;
+		const dollarOrder = { ...paid, asset: 'FUSD', network: 'mainnet' } as const;
+		await expect(
+			signCryptoDirectNotification({ ...zanoOrder, atomicAmount: '1' + '0'.repeat(18) }, secret),
+		).resolves.toBeDefined();
+		await expect(
+			signCryptoDirectNotification({ ...dollarOrder, atomicAmount: '1' + '0'.repeat(10) }, secret),
+		).resolves.toBeDefined();
+		await expect(
+			signCryptoDirectNotification(
+				{ ...zanoOrder, atomicAmount: '1' + '0'.repeat(17) + '1' },
+				secret,
+			),
+		).rejects.toThrow();
+		await expect(
+			signCryptoDirectNotification(
+				{ ...dollarOrder, atomicAmount: '1' + '0'.repeat(9) + '1' },
+				secret,
+			),
 		).rejects.toThrow();
 	});
 });

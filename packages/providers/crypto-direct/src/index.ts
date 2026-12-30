@@ -8,7 +8,9 @@ import {
 	isAsset,
 	onEthereum,
 	onNetwork,
+	onZano,
 	payment,
+	zanoAssetId,
 	type CryptoDirectPayment,
 } from './contract.js';
 
@@ -74,6 +76,25 @@ function moneroLink(address: string, amountText: string, network: CryptoDirectPa
 			base58xmr.encode(decoded) === address,
 	);
 	return 'monero:' + address + '?tx_amount=' + amountText;
+}
+
+function zanoLink(address: string, amountText: string, terms: CryptoDirectPayment) {
+	ensure(/^iZ[1-9A-HJ-NP-Za-km-z]{106}$/.test(address));
+	const decoded = base58xmr.decode(address);
+	ensure(
+		decoded.length === 78 &&
+			decoded[0] === 0xf8 &&
+			decoded[1] === 0x6c &&
+			base58xmr.encode(decoded) === address,
+	);
+	return (
+		'zano:action=send&address=' +
+		address +
+		'&amount=' +
+		amountText +
+		'&asset_id=' +
+		zanoAssetId(terms.asset, terms.network)
+	);
 }
 
 function ethereumTransaction(
@@ -142,7 +163,9 @@ function instructions(
 			transaction,
 		});
 	}
-	const uri = (asset === 'XMR' ? moneroLink : bitcoinLink)(address, amountText, network);
+	const uri = onZano(asset)
+		? zanoLink(address, amountText, terms)
+		: (asset === 'XMR' ? moneroLink : bitcoinLink)(address, amountText, network);
 	return Object.freeze({ ...terms, address, expiresAt, amountText, uri });
 }
 

@@ -9,6 +9,8 @@ export const coins = {
 	DAI: { networks: ['mainnet'], decimals: 18 },
 	PAXG: { networks: ['mainnet'], decimals: 18 },
 	XAUT: { networks: ['mainnet'], decimals: 6 },
+	ZANO: { networks: ['testnet', 'mainnet'], decimals: 12 },
+	FUSD: { networks: ['testnet', 'mainnet'], decimals: 4 },
 } as const;
 export type CryptoDirectAsset = keyof typeof coins;
 export type CryptoDirectNetwork = (typeof coins)[CryptoDirectAsset]['networks'][number];
@@ -30,6 +32,16 @@ const ethereumContracts: Partial<
 	PAXG: { mainnet: '0x45804880De22913dAFE09f4980848ECE6EcbAf78' },
 	XAUT: { mainnet: '0x68749665FF8D2d112Fa859AA293F07A622782F38' },
 };
+
+const zanoCoin = 'd6329b5b1f7c0805b5c345f4957554002a2f557845f64d7645dae0e051a6498a';
+const zanoAssets: Partial<Record<CryptoDirectAsset, Partial<Record<CryptoDirectNetwork, string>>>> =
+	{
+		ZANO: { testnet: zanoCoin, mainnet: zanoCoin },
+		FUSD: {
+			testnet: '625829188fa787fb71153aa09d251c162be072eaf5402888032d014d7ad4bf9e',
+			mainnet: '86143388bd056a8f0bab669f78f14873fac8e2dd8d57898cdb725a2d5e2e4f8f',
+		},
+	};
 
 export interface CryptoDirectPayment {
 	paymentId: string;
@@ -72,8 +84,19 @@ export function ethereumTarget(asset: CryptoDirectAsset, network: CryptoDirectNe
 	return { chainId, contract };
 }
 
+export function onZano(asset: CryptoDirectAsset) {
+	return Object.hasOwn(zanoAssets, asset);
+}
+
+export function zanoAssetId(asset: CryptoDirectAsset, network: CryptoDirectNetwork) {
+	const assetId = zanoAssets[asset]?.[network];
+	ensure(onNetwork(asset, network) && assetId);
+	return assetId;
+}
+
 function largestAmount(asset: CryptoDirectAsset) {
-	return onEthereum(asset) ? 10n ** BigInt(coins[asset].decimals + 9) : 2100000000000000n;
+	if (onEthereum(asset)) return 10n ** BigInt(coins[asset].decimals + 9);
+	return onZano(asset) ? 10n ** BigInt(coins[asset].decimals + 6) : 2100000000000000n;
 }
 
 export function identifier(value: unknown) {
