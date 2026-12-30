@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Each package has its own version. Only packages that change get a new release.
 
+## Crypto Direct 1.2.0 — 2026-12-30
+
+- **Zano.** Add `asset: 'ZANO'` to show the exact ZANO amount, an address made for the order and a wallet link. Your server verifies signed Zano payment updates the same way it verifies the other coins.
+- **Freedom Dollar.** Add `asset: 'FUSD'` to take Freedom Dollar on Zano. The wallet link names the coin by its Zano asset ID.
+- Zano testing uses `testnet`, the default for both coins. To accept real payments, choose `mainnet` in both the checkout and the verifier.
+- Bitcoin, Monero and Ethereum checkouts need no changes.
+
 ## Crypto Direct 1.1.0 — 2026-12-24
 
 - **Monero.** Add `asset: 'XMR'` to show the exact XMR amount, a subaddress and a wallet link. Your server verifies signed Monero payment updates the same way it verifies Bitcoin ones.

@@ -6,7 +6,10 @@ import {
 } from '@aquarian-metals/coin-moebius-core';
 import { ensure, isNetwork, payment, type CryptoDirectPayment } from './contract.js';
 
-export { ethereumTarget as cryptoDirectEthereumTarget } from './contract.js';
+export {
+	ethereumTarget as cryptoDirectEthereumTarget,
+	zanoAssetId as cryptoDirectZanoAssetId,
+} from './contract.js';
 
 export interface CryptoDirectNotification extends CryptoDirectPayment {
 	provider: 'crypto-direct';
